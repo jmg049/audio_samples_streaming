@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- `AiffFileStream` (`aiff` feature): an `AudioStream` source over `audio_samples_io`'s new `StreamedAiffFile`, mirroring `WavFileStream`/`FlacFileStream`
+- `DevicePlayback::pause`/`resume` and `DeviceCapture::pause`/`resume` — stop/start the underlying cpal stream directly, so paused playback/capture costs no CPU and does not grow the xrun counter
 - `pipeline::run_finalized` — drives the pipeline and then consumes and finalizes the sink, so finalization can no longer be forgotten
 - Integration test suite covering WAV/FLAC pipelines, partial final chunks, and FLAC seek/reset
 

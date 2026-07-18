@@ -23,7 +23,7 @@ use crate::traits::AudioSink;
 /// invocation. This silently fails without `CAP_SYS_NICE` or rtkit — configure
 /// `/etc/security/limits.d/audio.conf` (`@audio - rtprio 95`) for production use.
 pub struct DevicePlayback {
-    _stream: cpal::Stream,
+    stream: cpal::Stream,
     producer: rtrb::Producer<f32>,
     channels: u16,
     sample_rate: u32,
@@ -114,7 +114,7 @@ impl DevicePlayback {
         let interleaved_cap = period_frames.unwrap_or(1024) as usize * channels as usize;
         let interleaved = Vec::with_capacity(interleaved_cap);
         Ok(Self {
-            _stream: stream,
+            stream,
             producer,
             channels,
             sample_rate,
@@ -140,6 +140,25 @@ impl DevicePlayback {
     /// was played. Increase `period_frames` or reduce processing load to eliminate xruns.
     pub fn xruns(&self) -> u32 {
         self.xruns.load(Ordering::Relaxed)
+    }
+
+    /// Pause playback.
+    ///
+    /// The cpal callback stops firing entirely — no CPU cost, no xrun growth. Audio
+    /// already queued in the ring buffer stays put; [`resume`](Self::resume) picks up
+    /// exactly where playback left off. `write_chunk` may still be called while paused;
+    /// it will simply fill the ring buffer (and eventually block) as normal.
+    pub fn pause(&self) -> Result<(), StreamingError> {
+        self.stream
+            .pause()
+            .map_err(|e| StreamingError::Parameter(e.to_string()))
+    }
+
+    /// Resume playback after [`pause`](Self::pause).
+    pub fn resume(&self) -> Result<(), StreamingError> {
+        self.stream
+            .play()
+            .map_err(|e| StreamingError::Parameter(e.to_string()))
     }
 }
 
@@ -232,7 +251,7 @@ fn build_f32_output(
     let rt_once = Arc::new(Once::new());
     device
         .build_output_stream(
-            config,
+            *config,
             move |data: &mut [f32], _| {
                 try_set_rt_priority(&rt_once);
                 match consumer.read_chunk(data.len()) {
@@ -267,7 +286,7 @@ fn build_i16_output(
     let rt_once = Arc::new(Once::new());
     device
         .build_output_stream(
-            config,
+            *config,
             move |data: &mut [i16], _| {
                 try_set_rt_priority(&rt_once);
                 match consumer.read_chunk(data.len()) {
@@ -302,7 +321,7 @@ fn build_u8_output(
     let rt_once = Arc::new(Once::new());
     device
         .build_output_stream(
-            config,
+            *config,
             move |data: &mut [u8], _| {
                 try_set_rt_priority(&rt_once);
                 match consumer.read_chunk(data.len()) {

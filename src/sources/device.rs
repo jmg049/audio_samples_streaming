@@ -23,7 +23,7 @@ use crate::traits::AudioStream;
 /// invocation. This silently fails without `CAP_SYS_NICE` or rtkit — configure
 /// `/etc/security/limits.d/audio.conf` (`@audio - rtprio 95`) for production use.
 pub struct DeviceCapture {
-    _stream: cpal::Stream,
+    stream: cpal::Stream,
     consumer: rtrb::Consumer<f32>,
     channels: u16,
     sample_rate: u32,
@@ -114,7 +114,7 @@ impl DeviceCapture {
         let scratch_cap = period_frames.unwrap_or(1024) as usize * channels as usize;
         let scratch = Vec::with_capacity(scratch_cap);
         Ok(Self {
-            _stream: stream,
+            stream,
             consumer,
             channels,
             sample_rate,
@@ -140,6 +140,24 @@ impl DeviceCapture {
     /// were dropped. Increase `period_frames` or reduce processing load to eliminate xruns.
     pub fn xruns(&self) -> u32 {
         self.xruns.load(Ordering::Relaxed)
+    }
+
+    /// Pause capture.
+    ///
+    /// The cpal callback stops firing entirely — no CPU cost, no xrun growth. Resume
+    /// with [`resume`](Self::resume). Frames captured before pausing remain in the ring
+    /// buffer and will be returned by the next `fill_chunk` call.
+    pub fn pause(&self) -> Result<(), StreamingError> {
+        self.stream
+            .pause()
+            .map_err(|e| StreamingError::Parameter(e.to_string()))
+    }
+
+    /// Resume capture after [`pause`](Self::pause).
+    pub fn resume(&self) -> Result<(), StreamingError> {
+        self.stream
+            .play()
+            .map_err(|e| StreamingError::Parameter(e.to_string()))
     }
 }
 
@@ -228,7 +246,7 @@ fn build_f32_input(
     let rt_once = Arc::new(Once::new());
     device
         .build_input_stream(
-            config,
+            *config,
             move |data: &[f32], _| {
                 try_set_rt_priority(&rt_once);
                 let available = producer.slots();
@@ -261,7 +279,7 @@ fn build_i16_input(
     let rt_once = Arc::new(Once::new());
     device
         .build_input_stream(
-            config,
+            *config,
             move |data: &[i16], _| {
                 try_set_rt_priority(&rt_once);
                 let n = producer.slots().min(data.len());
@@ -293,7 +311,7 @@ fn build_u8_input(
     let rt_once = Arc::new(Once::new());
     device
         .build_input_stream(
-            config,
+            *config,
             move |data: &[u8], _| {
                 try_set_rt_priority(&rt_once);
                 let n = producer.slots().min(data.len());

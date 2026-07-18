@@ -15,6 +15,7 @@
 //! | [`WavFileStream`] | source | `wav` |
 //! | [`WavFileSink`] | sink | `wav` |
 //! | [`FlacFileStream`] | source | `flac` |
+//! | [`AiffFileStream`] | source | `aiff` |
 //! | [`DeviceCapture`] | source | `device` |
 //! | [`DevicePlayback`] | sink | `device` |
 //! | [`RodioSource`] | source adapter | `rodio` |
@@ -84,6 +85,8 @@ pub use traits::{AudioSink, AudioStream};
 
 #[cfg(feature = "wav")]
 pub use sinks::WavFileSink;
+#[cfg(feature = "aiff")]
+pub use sources::AiffFileStream;
 #[cfg(feature = "flac")]
 pub use sources::FlacFileStream;
 #[cfg(feature = "wav")]

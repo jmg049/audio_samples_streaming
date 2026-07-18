@@ -14,17 +14,17 @@ categories = ["multimedia", "multimedia::audio", "asynchronous"]
 exclude = ["/examples/*", "/benches/*", "/target/*", "*.wav", "*.flac"]
 
 [package.metadata.docs.rs]
-features = ["wav", "flac", "device", "rodio", "async"]
+features = ["wav", "flac", "aiff", "device", "rodio", "async"]
 rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
-audio_samples = { version = "1.0.11", features = ["fixed-size-audio"] }
-audio_samples_io = { version = "0.3.2", default-features = false }
+audio_samples = { version = "2.0.1", features = ["fixed-size-audio"] }
+audio_samples_io = { version = "0.3.3", default-features = false }
 thiserror = "2"
 non-empty-slice = "0.6"
 
 [dependencies.cpal]
-version = "0.17.3"
+version = "0.18.1"
 optional = true
 
 [dependencies.rtrb]
@@ -49,6 +49,7 @@ optional = true
 default = []
 wav   = ["audio_samples_io/wav"]
 flac  = ["audio_samples_io/flac"]
+aiff  = ["audio_samples_io/aiff"]
 device = ["dep:cpal", "dep:rtrb", "dep:libc"]
 rodio = ["dep:rodio"]
 async = ["dep:futures-core"]

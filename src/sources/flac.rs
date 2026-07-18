@@ -8,7 +8,7 @@ use audio_samples::traits::StandardSample;
 use audio_samples_io::ReadSeek;
 use audio_samples_io::error::AudioIOError;
 use audio_samples_io::flac::StreamedFlacFile;
-use audio_samples_io::traits::{AudioStreamRead, AudioStreamReader};
+use audio_samples_io::traits::AudioStreamReader;
 
 use crate::traits::AudioStream;
 

@@ -129,9 +129,10 @@ mod tests {
             let mut heard = Vec::new();
             while heard.len() < 1000 {
                 let mut block = [f32::NAN; 16];
-                let n = consumer.slots().min(16);
+                drain_or_silence(&mut consumer, &mut block, f32::NAN, |x| x);
+                // Counted afterwards, since more can arrive while the block is filled.
+                let n = block.iter().filter(|x| !x.is_nan()).count();
                 assert_eq!(n % 2, 0, "part of a frame");
-                drain_or_silence(&mut consumer, &mut block, 0.0, |x| x);
                 heard.extend_from_slice(&block[..n]);
                 callback.notify();
                 thread::yield_now();

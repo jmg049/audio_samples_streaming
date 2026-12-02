@@ -79,6 +79,8 @@ pub mod traits;
 
 #[cfg(feature = "device")]
 pub(crate) mod notify;
+#[cfg(feature = "device")]
+pub(crate) mod ring;
 
 pub use error::{StreamingError, StreamingResult};
 pub use traits::{AudioSink, AudioStream};

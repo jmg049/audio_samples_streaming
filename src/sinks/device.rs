@@ -11,6 +11,7 @@ use non_empty_slice::NonEmptySlice;
 
 use crate::error::StreamingError;
 use crate::notify::AudioNotifier;
+use crate::ring::{drain_or_silence, push_all};
 use crate::traits::AudioSink;
 
 /// An [`AudioSink`] that plays audio through an output device (speaker, headphones).
@@ -167,6 +168,7 @@ impl AudioSink for DevicePlayback {
     type Error = StreamingError;
 
     fn write_chunk(&mut self, chunk: &AudioSamples<'static, f32>) -> Result<(), StreamingError> {
+        check_format(chunk, self.channels, self.sample_rate)?;
         let channels = self.channels as usize;
         let frames = chunk.samples_per_channel().get();
         let samples = frames * channels;
@@ -197,17 +199,12 @@ impl AudioSink for DevicePlayback {
                 .map_err(StreamingError::AudioSamples)?;
         }
 
-        loop {
-            if self.producer.slots() >= samples {
-                break;
-            }
-            self.notifier.wait();
-        }
-
-        self.producer
-            .write_chunk_uninit(samples)
-            .expect("slots verified above")
-            .fill_from_iter(self.interleaved.iter().copied());
+        push_all(
+            &mut self.producer,
+            &self.notifier,
+            channels,
+            &self.interleaved,
+        );
 
         Ok(())
     }
@@ -226,6 +223,27 @@ impl AudioSink for DevicePlayback {
     fn finalize(mut self) -> Result<(), StreamingError> {
         self.flush()
     }
+}
+
+/// The chunk must have the device's sample rate and, unless it is mono, its channel count.
+fn check_format(
+    chunk: &AudioSamples<'_, f32>,
+    channels: u16,
+    sample_rate: u32,
+) -> Result<(), StreamingError> {
+    let rate = chunk.sample_rate().get();
+    if rate != sample_rate {
+        return Err(StreamingError::FormatMismatch(format!(
+            "chunk is {rate} Hz, device is {sample_rate} Hz"
+        )));
+    }
+    let chunk_channels = chunk.num_channels().get();
+    if !chunk.is_mono() && chunk_channels != u32::from(channels) {
+        return Err(StreamingError::FormatMismatch(format!(
+            "chunk has {chunk_channels} channels, device has {channels}"
+        )));
+    }
+    Ok(())
 }
 
 /// Attempt to elevate the calling thread to `SCHED_FIFO` priority on Linux.
@@ -254,18 +272,8 @@ fn build_f32_output(
             *config,
             move |data: &mut [f32], _| {
                 try_set_rt_priority(&rt_once);
-                match consumer.read_chunk(data.len()) {
-                    Ok(chunk) => {
-                        let (s1, s2) = chunk.as_slices();
-                        let mid = s1.len();
-                        data[..mid].copy_from_slice(s1);
-                        data[mid..].copy_from_slice(s2);
-                        chunk.commit_all();
-                    }
-                    Err(_) => {
-                        xruns.fetch_add(1, Ordering::Relaxed);
-                        data.fill(0.0);
-                    }
+                if drain_or_silence(&mut consumer, data, 0.0, |x| x) {
+                    xruns.fetch_add(1, Ordering::Relaxed);
                 }
                 notifier.notify();
             },
@@ -289,18 +297,8 @@ fn build_i16_output(
             *config,
             move |data: &mut [i16], _| {
                 try_set_rt_priority(&rt_once);
-                match consumer.read_chunk(data.len()) {
-                    Ok(chunk) => {
-                        let (s1, s2) = chunk.as_slices();
-                        for (dst, &src) in data.iter_mut().zip(s1.iter().chain(s2.iter())) {
-                            *dst = src.to_sample::<i16>();
-                        }
-                        chunk.commit_all();
-                    }
-                    Err(_) => {
-                        xruns.fetch_add(1, Ordering::Relaxed);
-                        data.fill(0i16);
-                    }
+                if drain_or_silence(&mut consumer, data, 0, |x| x.to_sample::<i16>()) {
+                    xruns.fetch_add(1, Ordering::Relaxed);
                 }
                 notifier.notify();
             },
@@ -324,18 +322,8 @@ fn build_u8_output(
             *config,
             move |data: &mut [u8], _| {
                 try_set_rt_priority(&rt_once);
-                match consumer.read_chunk(data.len()) {
-                    Ok(chunk) => {
-                        let (s1, s2) = chunk.as_slices();
-                        for (dst, &src) in data.iter_mut().zip(s1.iter().chain(s2.iter())) {
-                            *dst = src.to_sample::<u8>();
-                        }
-                        chunk.commit_all();
-                    }
-                    Err(_) => {
-                        xruns.fetch_add(1, Ordering::Relaxed);
-                        data.fill(128u8);
-                    }
+                if drain_or_silence(&mut consumer, data, 128, |x| x.to_sample::<u8>()) {
+                    xruns.fetch_add(1, Ordering::Relaxed);
                 }
                 notifier.notify();
             },
@@ -343,4 +331,27 @@ fn build_u8_output(
             None,
         )
         .map_err(|e| StreamingError::Parameter(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use audio_samples::{nzu, sample_rate};
+
+    #[test]
+    fn chunks_must_match_the_device() {
+        let mono = AudioSamples::<f32>::zeros_mono(nzu!(8), sample_rate!(48000));
+        assert!(check_format(&mono, 2, 48_000).is_ok());
+        assert!(matches!(
+            check_format(&mono, 2, 44_100),
+            Err(StreamingError::FormatMismatch(_))
+        ));
+        let channels = NonZeroU32::new(6).unwrap();
+        let six = AudioSamples::<f32>::zeros_multi_channel(channels, nzu!(8), sample_rate!(48000));
+        assert!(check_format(&six, 6, 48_000).is_ok());
+        assert!(matches!(
+            check_format(&six, 2, 48_000),
+            Err(StreamingError::FormatMismatch(_))
+        ));
+    }
 }

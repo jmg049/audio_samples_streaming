@@ -15,6 +15,9 @@ All notable changes to this project will be documented in this file.
 - Updated to `audio_samples_io` 0.3 and `audio_samples` 1.0.11
 
 ### Fixed
+- Device I/O: `DevicePlayback::write_chunk` and `DeviceCapture::fill_chunk` waited forever for a chunk larger than the ring buffer
+- `DevicePlayback` plays a final block shorter than the device period; it was dropped, and `flush` and `finalize` waited forever
+- `DevicePlayback::write_chunk` returns `FormatMismatch` for a chunk whose sample rate, or channel count unless mono, differs from the device's
 - `pipeline::run` wrote the full buffer even when the source produced a partial chunk, leaking stale frames into the sink for sources that do not shrink the buffer (e.g. device capture)
 
 ## v0.1.0

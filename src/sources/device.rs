@@ -11,6 +11,7 @@ use non_empty_slice::NonEmptySlice;
 
 use crate::error::StreamingError;
 use crate::notify::AudioNotifier;
+use crate::ring::pop_all;
 use crate::traits::AudioStream;
 
 /// An [`AudioStream`] that captures audio from an input device (microphone, line-in).
@@ -173,26 +174,12 @@ impl AudioStream for DeviceCapture {
         let channels = self.channels as usize;
         let samples_needed = frames * channels;
 
-        loop {
-            if self.consumer.slots() >= samples_needed {
-                break;
-            }
-            self.notifier.wait();
-        }
-
-        let chunk = self
-            .consumer
-            .read_chunk(samples_needed)
-            .map_err(|_| StreamingError::Parameter("ring buffer read failed".into()))?;
-        let (s1, s2) = chunk.as_slices();
-
         if channels == 1 {
             let mono = buffer
                 .as_mono_mut()
                 .ok_or_else(|| StreamingError::Parameter("expected mono buffer".into()))?
                 .as_slice_mut();
-            mono[..s1.len()].copy_from_slice(s1);
-            mono[s1.len()..].copy_from_slice(s2);
+            pop_all(&mut self.consumer, &self.notifier, channels, mono);
         } else {
             let multi = buffer
                 .as_multi_channel_mut()
@@ -201,24 +188,22 @@ impl AudioStream for DeviceCapture {
                 .as_slice_mut()
                 .ok_or_else(|| StreamingError::Parameter("buffer not contiguous".into()))?;
 
-            let interleaved: &[f32] = if s2.is_empty() {
-                s1
-            } else {
-                self.scratch.clear();
-                self.scratch.extend_from_slice(s1);
-                self.scratch.extend_from_slice(s2);
-                &self.scratch
-            };
+            self.scratch.resize(samples_needed, 0.0);
+            pop_all(
+                &mut self.consumer,
+                &self.notifier,
+                channels,
+                &mut self.scratch,
+            );
 
             // SAFETY: samples_needed > 0 (frames * channels, both non-zero).
             let flat_nes = unsafe { NonEmptySlice::new_unchecked_mut(flat) };
             let channels_nz = unsafe { NonZeroU32::new_unchecked(self.channels as u32) };
-            let interleaved_nes = unsafe { NonEmptySlice::new_unchecked(interleaved) };
+            let interleaved_nes = unsafe { NonEmptySlice::new_unchecked(&self.scratch[..]) };
             simd_conversions::deinterleave_multi(interleaved_nes, flat_nes, channels_nz)
                 .map_err(StreamingError::AudioSamples)?;
         }
 
-        chunk.commit_all();
         Ok(Some(frames))
     }
 }

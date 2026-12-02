@@ -2,6 +2,7 @@
 name = "audio_samples_streaming"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.95"
 authors = ["Jack Geraghty <jgeraghty049@gmail.com>"]
 license = "MIT"
 readme = "README.md"
@@ -11,7 +12,7 @@ homepage = "https://github.com/jmg049/audio_samples_streaming"
 documentation = "https://docs.rs/audio_samples_streaming"
 keywords = ["audio", "streaming", "dsp", "wav", "cpal"]
 categories = ["multimedia", "multimedia::audio", "asynchronous"]
-exclude = ["/examples/*", "/benches/*", "/target/*", "*.wav", "*.flac"]
+exclude = ["/examples/*", "/benches/*", "/target/*", "*.wav", "*.flac", ".github/", ".pre-commit-config.yaml"]
 
 [package.metadata.docs.rs]
 features = ["wav", "flac", "aiff", "device", "rodio", "async"]

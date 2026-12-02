@@ -11,6 +11,7 @@ All notable changes to this project will be documented in this file.
 - Integration test suite covering WAV/FLAC pipelines, partial final chunks, and FLAC seek/reset
 
 ### Changed
+- The minimum supported Rust version is 1.95
 - `FlacFileStream` decodes incrementally via `StreamedFlacFile` (memory bounded by one FLAC block) instead of fully decoding the file at construction; its type now carries the reader generic, matching `WavFileStream`
 - Requires `audio_samples` 3.0 and `audio_samples_io` 0.4. The file sources' `fill_chunk` returns an error for a buffer whose channel count or sample rate differs from the file's
 

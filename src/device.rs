@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Once};
 use std::time::{Duration, Instant};
 
-use cpal::traits::{DeviceTrait, StreamTrait};
+use cpal::traits::StreamTrait;
 use cpal::{ErrorKind, SupportedBufferSize, SupportedStreamConfig};
 
 use crate::error::StreamingError;
@@ -16,6 +16,8 @@ const STALL: Duration = Duration::from_secs(5);
 /// The ring holds this many callback periods.
 const RING_PERIODS: usize = 8;
 const DEFAULT_PERIOD: u32 = 1024;
+/// The largest ring, in samples. Some drivers accept sample rates of billions of hertz.
+const MAX_RING: u64 = 1 << 26;
 
 pub(crate) struct Link {
     condvar: Condvar,
@@ -193,33 +195,51 @@ pub(crate) fn open<R>(
         SupportedBufferSize::Unknown => 0,
     };
     let mut period = requested.unwrap_or_else(|| DEFAULT_PERIOD.max(smallest.min(rate)));
-    let capacity = |period: u32| RING_PERIODS * period as usize * usize::from(channels);
+    let capacity = |period: u32| {
+        let samples = RING_PERIODS as u64 * u64::from(period) * u64::from(channels);
+        if samples > MAX_RING {
+            return Err(StreamingError::Unsupported(format!(
+                "{channels} channels at {rate} Hz with {period} frames per callback"
+            )));
+        }
+        Ok(samples as usize)
+    };
 
     let mut link = Arc::new(Link::new());
-    let (mut stream, mut ring) = build(config, capacity(period), Arc::clone(&link))?;
+    let (mut stream, mut ring) = build(config, capacity(period)?, Arc::clone(&link))?;
     // A driver's own period can be longer than the ring can feed.
     let actual = stream.buffer_size().unwrap_or(0).min(rate);
     if requested.is_none() && actual as usize > period as usize * RING_PERIODS / 2 {
         drop(stream);
         period = actual;
         link = Arc::new(Link::new());
-        (stream, ring) = build(config, capacity(period), Arc::clone(&link))?;
+        (stream, ring) = build(config, capacity(period)?, Arc::clone(&link))?;
     }
     stream.play()?;
     Ok((stream, ring, link))
 }
 
-/// The device's default format in one direction.
-pub(crate) fn default_config(
-    device: &cpal::Device,
-    input: bool,
-) -> Result<SupportedStreamConfig, StreamingError> {
-    Ok(if input {
-        device.default_input_config()?
-    } else {
-        device.default_output_config()?
-    })
+/// Call `$build::<T>` for the sample type of `$format`.
+macro_rules! for_format {
+    ($format:expr, $build:ident($($arg:expr),*)) => {
+        match $format {
+            cpal::SampleFormat::I8 => $build::<i8>($($arg),*),
+            cpal::SampleFormat::I16 => $build::<i16>($($arg),*),
+            cpal::SampleFormat::I24 => $build::<cpal::I24>($($arg),*),
+            cpal::SampleFormat::I32 => $build::<i32>($($arg),*),
+            cpal::SampleFormat::I64 => $build::<i64>($($arg),*),
+            cpal::SampleFormat::U8 => $build::<u8>($($arg),*),
+            cpal::SampleFormat::U16 => $build::<u16>($($arg),*),
+            cpal::SampleFormat::U24 => $build::<cpal::U24>($($arg),*),
+            cpal::SampleFormat::U32 => $build::<u32>($($arg),*),
+            cpal::SampleFormat::U64 => $build::<u64>($($arg),*),
+            cpal::SampleFormat::F32 => $build::<f32>($($arg),*),
+            cpal::SampleFormat::F64 => $build::<f64>($($arg),*),
+            fmt => Err(StreamingError::Unsupported(format!("sample format {fmt:?}"))),
+        }
+    };
 }
+pub(crate) use for_format;
 
 /// Ask for `SCHED_FIFO` priority on Linux; without permission the priority stays as it is.
 #[cfg(target_os = "linux")]

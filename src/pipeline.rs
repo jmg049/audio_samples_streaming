@@ -95,7 +95,7 @@ pub(crate) fn check_frames(n: usize, capacity: usize) -> StreamingResult<()> {
 ///
 /// Allocates — but only runs for partial chunks, which occur at most once per file
 /// (and per capture period for device sources).
-fn truncate_chunk<T: StandardSample + 'static>(
+pub(crate) fn truncate_chunk<T: StandardSample + 'static>(
     buffer: &AudioSamples<'static, T>,
     n: usize,
 ) -> StreamingResult<AudioSamples<'static, T>> {

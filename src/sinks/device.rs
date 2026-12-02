@@ -5,11 +5,12 @@ use std::time::Duration;
 
 use audio_samples::AudioSamples;
 use audio_samples::simd_conversions;
+use cpal::FromSample;
 use cpal::traits::{DeviceTrait, HostTrait};
-use cpal::{FromSample, SampleFormat};
 use non_empty_slice::NonEmptySlice;
 
-use crate::device::{Link, default_config, open, try_set_rt_priority};
+use crate::device::{Link, for_format, open, try_set_rt_priority};
+use crate::devices::{AudioDevice, DeviceOptions, choose};
 use crate::error::StreamingError;
 use crate::ring::{drain, drain_or_silence, push_all};
 use crate::traits::AudioSink;
@@ -59,20 +60,28 @@ impl DevicePlayback {
         device: &cpal::Device,
         target_latency: Option<Duration>,
     ) -> Result<Self, StreamingError> {
-        let supported = default_config(device, false)?;
-        let format = supported.sample_format();
-        let (stream, producer, link) = open(
-            &supported,
-            target_latency,
-            |config, capacity, link| match format {
-                SampleFormat::F32 => build_output::<f32>(device, config, capacity, link),
-                SampleFormat::I16 => build_output::<i16>(device, config, capacity, link),
-                SampleFormat::U8 => build_output::<u8>(device, config, capacity, link),
-                fmt => Err(StreamingError::Unsupported(format!(
-                    "sample format {fmt:?}"
-                ))),
+        Self::open(
+            &AudioDevice(device.clone()),
+            &DeviceOptions {
+                latency: target_latency,
+                ..DeviceOptions::new()
             },
-        )?;
+        )
+    }
+
+    /// Open `device` in the format `options` asks for.
+    ///
+    /// # Errors
+    /// The device does not support the format, cannot be opened, or the latency is shorter than
+    /// a frame or longer than a second.
+    pub fn open(device: &AudioDevice, options: &DeviceOptions) -> Result<Self, StreamingError> {
+        let device = &device.0;
+        let supported = choose(device, false, options)?;
+        let format = supported.sample_format();
+        let (stream, producer, link) =
+            open(&supported, options.latency, |config, capacity, link| {
+                for_format!(format, build_output(device, config, capacity, link))
+            })?;
         Ok(Self {
             stream,
             producer,

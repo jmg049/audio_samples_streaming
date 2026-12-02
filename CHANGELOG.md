@@ -10,6 +10,10 @@ All notable changes to this project will be documented in this file.
 - `pipeline::run_finalized` — drives the pipeline and then consumes and finalizes the sink, so finalization can no longer be forgotten
 - Integration test suite covering WAV/FLAC pipelines, partial final chunks, and FLAC seek/reset
 
+- `FlacFileSink` writes FLAC in chunks
+- `ResampledStream` (`resampling` feature) converts a source to another sample rate
+- `AudioDevice` lists and finds devices; `DeviceCapture::open` and `DevicePlayback::open` take `DeviceOptions` with a sample rate, channel count and latency
+- Devices that use any integer or float PCM sample type open; only `f32`, `i16` and `u8` did
 - `WavFileSink::new_u8` writes 8-bit WAV
 - `RodioSource::errors` returns a `RodioErrors` that holds the error that ended the sound
 - `DevicePlayback::take_error` and `DeviceCapture::take_error`

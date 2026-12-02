@@ -15,8 +15,11 @@ categories = ["multimedia", "multimedia::audio", "asynchronous"]
 exclude = ["/examples/*", "/benches/*", "/target/*", "*.wav", "*.flac", ".github/", ".pre-commit-config.yaml"]
 
 [package.metadata.docs.rs]
-features = ["wav", "flac", "aiff", "device", "rodio", "async"]
+features = ["wav", "flac", "aiff", "device", "rodio", "async", "resampling"]
 rustdoc-args = ["--cfg", "docsrs"]
+
+[lints.clippy]
+result_large_err = "allow"
 
 [dependencies]
 audio_samples = { version = "3.0.0", features = ["fixed-size-audio"] }
@@ -54,6 +57,7 @@ aiff  = ["audio_samples_io/aiff"]
 device = ["dep:cpal", "dep:rtrb", "dep:libc"]
 rodio = ["dep:rodio"]
 async = ["dep:futures-core"]
+resampling = ["audio_samples/resampling"]
 
 [[example]]
 name = "file_to_file"
@@ -70,6 +74,10 @@ required-features = ["device", "wav"]
 [[example]]
 name = "device_playback"
 required-features = ["device", "wav"]
+
+[[example]]
+name = "devices"
+required-features = ["device"]
 
 [[example]]
 name = "device_passthrough"

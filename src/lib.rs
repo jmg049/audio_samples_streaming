@@ -15,6 +15,8 @@
 //! | [`WavFileStream`] | source | `wav` |
 //! | [`WavFileSink`] | sink | `wav` |
 //! | [`FlacFileStream`] | source | `flac` |
+//! | [`FlacFileSink`] | sink | `flac` |
+//! | [`ResampledStream`] | source adapter | `resampling` |
 //! | [`AiffFileStream`] | source | `aiff` |
 //! | [`DeviceCapture`] | source | `device` |
 //! | [`DevicePlayback`] | sink | `device` |
@@ -77,12 +79,18 @@
 #![deny(clippy::undocumented_unsafe_blocks)]
 #![warn(missing_docs)]
 
+/// Choosing a sound device.
+#[cfg(feature = "device")]
+pub mod devices;
 /// Error types.
 pub mod error;
 /// Adapters for rodio and async code.
 pub mod interop;
 /// Moves a whole source into a sink.
 pub mod pipeline;
+/// Sample-rate conversion of a source.
+#[cfg(feature = "resampling")]
+pub mod resample;
 /// Sinks.
 pub mod sinks;
 /// Sources.
@@ -98,6 +106,12 @@ pub(crate) mod ring;
 pub use error::{StreamingError, StreamingResult};
 pub use traits::{AudioSink, AudioStream};
 
+#[cfg(feature = "resampling")]
+pub use audio_samples::operations::types::ResamplingQuality;
+#[cfg(feature = "resampling")]
+pub use resample::ResampledStream;
+#[cfg(feature = "flac")]
+pub use sinks::FlacFileSink;
 #[cfg(feature = "wav")]
 pub use sinks::WavFileSink;
 #[cfg(feature = "aiff")]
@@ -107,6 +121,8 @@ pub use sources::FlacFileStream;
 #[cfg(feature = "wav")]
 pub use sources::WavFileStream;
 
+#[cfg(feature = "device")]
+pub use devices::{AudioDevice, DeviceFormat, DeviceOptions};
 #[cfg(feature = "device")]
 pub use sinks::DevicePlayback;
 #[cfg(feature = "device")]

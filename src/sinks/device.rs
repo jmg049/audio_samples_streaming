@@ -12,6 +12,7 @@ use non_empty_slice::NonEmptySlice;
 use crate::device::{Link, for_format, open, try_set_rt_priority};
 use crate::devices::{AudioDevice, DeviceOptions, choose};
 use crate::error::StreamingError;
+use crate::format::AudioFormat;
 use crate::ring::{drain, drain_or_silence, push_all};
 use crate::traits::AudioSink;
 
@@ -29,6 +30,7 @@ pub struct DevicePlayback {
     producer: rtrb::Producer<f32>,
     channels: u16,
     sample_rate: u32,
+    format: AudioFormat,
     interleaved: Vec<f32>,
     link: Arc<Link>,
 }
@@ -85,11 +87,17 @@ impl DevicePlayback {
         Ok(Self {
             stream,
             producer,
+            format: AudioFormat::new(supported.sample_rate(), u32::from(supported.channels()))?,
             channels: supported.channels(),
             sample_rate: supported.sample_rate(),
             interleaved: Vec::new(),
             link,
         })
+    }
+
+    /// The device's sample rate and channel count.
+    pub fn format(&self) -> AudioFormat {
+        self.format
     }
 
     /// Sample rate reported by the device. Use this to allocate `AudioSamples` buffers.

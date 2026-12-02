@@ -4,6 +4,7 @@ use audio_samples::AudioSamples;
 use audio_samples::traits::StandardSample;
 
 use crate::error::{StreamingError, StreamingResult};
+use crate::format::AudioFormat;
 use crate::traits::{AudioSink, AudioStream};
 
 /// Drive `source` into `sink` chunk by chunk using a pre-allocated `buffer`.
@@ -34,8 +35,13 @@ where
     K::Error: Into<crate::error::StreamingError>,
 {
     let mut total_frames = 0;
+    let (format, frames) = (AudioFormat::of(buffer), buffer.samples_per_channel());
 
     loop {
+        // A source may shorten the buffer, which would shorten every later chunk.
+        if buffer.samples_per_channel() != frames {
+            *buffer = format.buffer(frames);
+        }
         match source.fill_chunk(buffer).map_err(Into::into)? {
             None => break,
             Some(n) => {

@@ -45,6 +45,12 @@ pub struct RodioSource<S: AudioStream<Sample = f32>> {
 }
 
 impl<S: AudioStream<Sample = f32>> RodioSource<S> {
+    /// Create a rodio source that reads `frames` frames at a time.
+    pub fn with_chunk(stream: S, frames: std::num::NonZeroUsize) -> Self {
+        let buffer = stream.buffer(frames);
+        Self::new(stream, buffer)
+    }
+
     /// Create a rodio source from any `AudioStream<Sample = f32>`.
     ///
     /// `buffer` is a pre-allocated `AudioSamples` that determines the chunk size

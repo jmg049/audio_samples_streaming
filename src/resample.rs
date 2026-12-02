@@ -1,12 +1,16 @@
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroUsize};
 
 use audio_samples::operations::types::ResamplingQuality;
 use audio_samples::traits::StandardSample;
 use audio_samples::{AudioSamples, StreamingResampler};
 
 use crate::error::{StreamingError, StreamingResult};
+use crate::format::AudioFormat;
 use crate::pipeline::{check_frames, truncate_chunk};
 use crate::traits::AudioStream;
+
+/// Frames read from the inner source at a time.
+const INPUT_FRAMES: NonZeroUsize = NonZeroUsize::new(1024).unwrap();
 
 /// An [`AudioStream`] that converts another source to a different sample rate.
 ///
@@ -31,19 +35,15 @@ impl<S: AudioStream> ResampledStream<S>
 where
     S::Sample: 'static,
 {
-    /// Convert `inner` to `output_rate`.
-    ///
-    /// `input` is the buffer `inner` fills. It sets the input sample rate, the channel count and
-    /// the number of frames read at a time.
+    /// Convert `inner` to `output_rate` hertz.
     ///
     /// # Errors
-    /// The two rates are too far apart to convert.
-    pub fn new(
-        inner: S,
-        input: AudioSamples<'static, S::Sample>,
-        output_rate: NonZeroU32,
-        quality: ResamplingQuality,
-    ) -> StreamingResult<Self> {
+    /// `output_rate` is zero, or the two rates are too far apart to convert.
+    pub fn new(inner: S, output_rate: u32, quality: ResamplingQuality) -> StreamingResult<Self> {
+        let format = inner.format();
+        let input = format.buffer(INPUT_FRAMES);
+        let output_rate = NonZeroU32::new(output_rate)
+            .ok_or_else(|| StreamingError::Parameter("a sample rate of 0 Hz".into()))?;
         let resampler = if input.sample_rate() == output_rate {
             None
         } else {
@@ -65,16 +65,6 @@ where
         })
     }
 
-    /// The sample rate this source produces.
-    pub fn sample_rate(&self) -> u32 {
-        self.output_rate.get()
-    }
-
-    /// The number of channels, the same as the inner source's.
-    pub fn num_channels(&self) -> u32 {
-        self.input.num_channels().get()
-    }
-
     /// The inner source.
     pub fn inner(&self) -> &S {
         &self.inner
@@ -83,6 +73,7 @@ where
     /// Change the inner source, such as by seeking, and drop the audio read before the change.
     pub fn restart_with<R>(&mut self, change: impl FnOnce(&mut S) -> R) -> R {
         let result = change(&mut self.inner);
+        self.input = self.inner.format().buffer(INPUT_FRAMES);
         if let Some(resampler) = &mut self.resampler {
             resampler.reset();
         }
@@ -97,6 +88,9 @@ where
         self.used = 0;
         self.ready = None;
         while self.ready.is_none() && !self.ended {
+            if self.input.samples_per_channel() != INPUT_FRAMES {
+                self.input = AudioFormat::of(&self.input).buffer(INPUT_FRAMES);
+            }
             match self.inner.fill_chunk(&mut self.input).map_err(Into::into)? {
                 Some(n) => {
                     let held = self.input.samples_per_channel().get();
@@ -131,6 +125,13 @@ where
 {
     type Sample = S::Sample;
     type Error = StreamingError;
+
+    fn format(&self) -> AudioFormat {
+        AudioFormat {
+            sample_rate: self.output_rate,
+            channels: self.input.num_channels(),
+        }
+    }
 
     fn fill_chunk(
         &mut self,

@@ -10,6 +10,7 @@ use audio_samples_io::error::AudioIOError;
 use audio_samples_io::flac::StreamedFlacFile;
 use audio_samples_io::traits::AudioStreamReader;
 
+use crate::format::AudioFormat;
 use crate::traits::AudioStream;
 
 /// An [`AudioStream`] that decodes frames from a FLAC file on demand.
@@ -20,14 +21,24 @@ use crate::traits::AudioStream;
 /// one FLAC block regardless of file length.
 pub struct FlacFileStream<R: ReadSeek, T: StandardSample> {
     inner: StreamedFlacFile<R>,
+    format: AudioFormat,
     _marker: PhantomData<T>,
 }
 
 impl<R: ReadSeek, T: StandardSample> FlacFileStream<R, T> {
     /// Create a stream from any `Read + Seek` source.
     pub fn new(reader: R) -> Result<Self, AudioIOError> {
+        let inner = StreamedFlacFile::new(reader)?;
+        let (rate, channels) = (
+            AudioStreamReader::sample_rate(&inner),
+            AudioStreamReader::num_channels(&inner),
+        );
+        let format = AudioFormat::new(rate, u32::from(channels)).map_err(|e| {
+            AudioIOError::corrupted_data_simple("Invalid audio format", e.to_string())
+        })?;
         Ok(Self {
-            inner: StreamedFlacFile::new(reader)?,
+            inner,
+            format,
             _marker: PhantomData,
         })
     }
@@ -40,6 +51,11 @@ impl<R: ReadSeek, T: StandardSample> FlacFileStream<R, T> {
     /// Number of channels in the file.
     pub fn channels(&self) -> u16 {
         AudioStreamReader::num_channels(&self.inner)
+    }
+
+    /// Number of channels in the file, as for the other file sources.
+    pub fn num_channels(&self) -> u16 {
+        self.channels()
     }
 
     /// Total frames in the file.
@@ -74,6 +90,10 @@ impl<T: StandardSample + 'static> FlacFileStream<BufReader<File>, T> {
 impl<R: ReadSeek, T: StandardSample + 'static> AudioStream for FlacFileStream<R, T> {
     type Sample = T;
     type Error = AudioIOError;
+
+    fn format(&self) -> AudioFormat {
+        self.format
+    }
 
     fn fill_chunk(
         &mut self,

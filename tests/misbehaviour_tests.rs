@@ -9,7 +9,8 @@ use std::task::{Context, Poll, Waker};
 use audio_samples::{AudioSamples, channels, nzu, sample_rate};
 use audio_samples_io::ValidatedSampleType;
 use audio_samples_streaming::{
-    AsyncAudioStream, AudioSink, AudioStream, RodioSource, StreamingError, WavFileSink, pipeline,
+    AsyncAudioStream, AudioFormat, AudioSink, AudioStream, RodioSource, StreamingError,
+    WavFileSink, pipeline,
 };
 use futures_core::Stream;
 use rodio::Source;
@@ -22,6 +23,9 @@ struct Scripted(Vec<usize>, bool);
 impl AudioStream for Scripted {
     type Sample = f32;
     type Error = StreamingError;
+    fn format(&self) -> AudioFormat {
+        AudioFormat::new(48_000, 2).unwrap()
+    }
     fn fill_chunk(&mut self, _: &mut Chunk) -> Result<Option<usize>, StreamingError> {
         match self.0.pop() {
             None if self.1 => Err(StreamingError::Unsupported("scripted".into())),

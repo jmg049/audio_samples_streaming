@@ -10,6 +10,10 @@ All notable changes to this project will be documented in this file.
 - `pipeline::run_finalized` — drives the pipeline and then consumes and finalizes the sink, so finalization can no longer be forgotten
 - Integration test suite covering WAV/FLAC pipelines, partial final chunks, and FLAC seek/reset
 
+- `open` and `FileStream` read any enabled file type; `FileSink` writes WAV or FLAC by extension
+- `AudioStream` has `process`, `take`, `resample`, `save`, `play`, `play_on`, `write_to`, `read_to_end`, `for_each_chunk` and `buffer`
+- `AudioFormat`, and `DevicePlayback::format`
+- `RodioSource::with_chunk`; `FlacFileStream::num_channels`
 - `FlacFileSink` writes FLAC in chunks
 - `ResampledStream` (`resampling` feature) converts a source to another sample rate
 - `AudioDevice` lists and finds devices; `DeviceCapture::open` and `DevicePlayback::open` take `DeviceOptions` with a sample rate, channel count and latency
@@ -20,6 +24,7 @@ All notable changes to this project will be documented in this file.
 - `StreamingError::Device`, `DeviceStalled` and `DevicePaused` (`device` feature)
 
 ### Changed
+- Breaking: an `AudioStream` implements `format`, its sample rate and channel count
 - Breaking: `StreamingError` is `#[non_exhaustive]`, and device errors are `Device` instead of `Parameter`
 - `WavFileSink::create_typed` with `U8` writes 8-bit samples instead of 16-bit
 - A target latency shorter than one frame or longer than one second is an error
@@ -35,6 +40,8 @@ All notable changes to this project will be documented in this file.
 - `DevicePlayback` plays a final block shorter than the device period; it was dropped, and `flush` and `finalize` waited forever
 - `DevicePlayback::write_chunk` returns `FormatMismatch` for a chunk whose sample rate, or channel count unless mono, differs from the device's
 - `pipeline::run` wrote the full buffer even when the source produced a partial chunk, leaking stale frames into the sink for sources that do not shrink the buffer (e.g. device capture)
+- WAV files opened by path lost half a frame after a short read, which swapped the channels
+- `pipeline::run` keeps its chunk size after a source shortens the buffer
 - A very long target latency aborted the program, and frame counts of zero or above the buffer's length panicked in `RodioSource`; too many frames panicked in `pipeline::run`
 - A lost or stopped device is an error; reads, writes and flushes waited forever, and device errors went only to stderr
 - `DevicePlayback::flush` and `finalize` wait until the last block has been heard

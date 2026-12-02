@@ -235,3 +235,55 @@ fn mono_pipeline_round_trips() {
     std::fs::remove_file(&input).ok();
     std::fs::remove_file(&output).ok();
 }
+
+/// A reader that returns a few bytes at a time, never whole frames.
+struct Trickle(std::io::Cursor<Vec<u8>>);
+
+impl std::io::Read for Trickle {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = buf.len().min(7);
+        self.0.read(&mut buf[..n])
+    }
+}
+
+impl std::io::Seek for Trickle {
+    fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.0.seek(pos)
+    }
+}
+
+#[test]
+fn short_reads_lose_nothing() {
+    let path = tmp("ass_trickle.wav");
+    let signal = stereo_signal();
+    audio_samples_io::write(&path, &signal).expect("write");
+    let reader = Trickle(std::io::Cursor::new(std::fs::read(&path).expect("read")));
+    std::fs::remove_file(&path).ok();
+    let source = WavFileStream::<_, f32>::new(reader).expect("open");
+    let got = source.read_to_end().expect("read");
+    assert_eq!(flat_samples(&got), flat_samples(&signal));
+}
+
+#[test]
+fn a_long_file_by_path_keeps_its_channels() {
+    let path = tmp("ass_long.wav");
+    let frames = NonZeroUsize::new(30_000).unwrap();
+    let mut signal = AudioSamples::<f32>::zeros_multi_channel(
+        NonZeroU32::new(2).unwrap(),
+        frames,
+        NonZeroU32::new(SAMPLE_RATE).unwrap(),
+    );
+    let flat = signal
+        .as_multi_channel_mut()
+        .unwrap()
+        .as_slice_mut()
+        .unwrap();
+    for (i, s) in flat.iter_mut().enumerate() {
+        *s = i as f32 / 100_000.0;
+    }
+    audio_samples_io::write(&path, &signal).expect("write");
+    let source = WavFileStream::<_, f32>::open(&path).expect("open");
+    let got = source.read_to_end().expect("read");
+    std::fs::remove_file(&path).ok();
+    assert_eq!(flat_samples(&got), flat_samples(&signal));
+}

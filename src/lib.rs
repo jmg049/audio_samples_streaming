@@ -12,6 +12,8 @@
 //!
 //! | Type | Direction | Feature |
 //! |------|-----------|---------|
+//! | [`FileStream`] | source | `wav`, `flac` or `aiff` |
+//! | [`FileSink`] | sink | `wav` or `flac` |
 //! | [`WavFileStream`] | source | `wav` |
 //! | [`WavFileSink`] | sink | `wav` |
 //! | [`FlacFileStream`] | source | `flac` |
@@ -27,30 +29,35 @@
 //!
 //! # Quick start
 //!
-//! Read `input.wav` chunk by chunk and write it to `output.wav`, using
-//! [`pipeline::run_finalized`] to drive the loop and finalize the sink. Insert
-//! per-chunk processing between source and sink by writing a manual loop
-//! instead — see the `manual_loop` example.
-//!
 //! ```no_run
-//! # #[cfg(feature = "wav")] {
-//! use std::num::{NonZeroU32, NonZeroUsize};
-//! use audio_samples::AudioSamples;
-//! use audio_samples_streaming::{WavFileStream, WavFileSink, pipeline};
+//! # #[cfg(all(feature = "wav", feature = "flac", feature = "device", feature = "resampling"))]
+//! # fn main() -> audio_samples_streaming::StreamingResult<()> {
+//! use std::time::Duration;
+//! use audio_samples_streaming::{AudioStream, DeviceCapture, open};
 //!
-//! let mut source = WavFileStream::<_, f32>::open("input.wav").unwrap();
-//! let sink = WavFileSink::<_, f32>::create("output.wav",
-//!     source.num_channels(), source.sample_rate()).unwrap();
+//! // Convert a file.
+//! open("song.flac")?.resample(16_000)?.save("song.wav")?;
 //!
-//! let mut buffer = AudioSamples::<f32>::zeros_multi_channel(
-//!     NonZeroU32::new(source.num_channels() as u32).unwrap(),
-//!     NonZeroUsize::new(1024).unwrap(),
-//!     NonZeroU32::new(source.sample_rate()).unwrap(),
-//! );
+//! // Play one, at half the volume.
+//! open("song.wav")?
+//!     .process(|chunk| {
+//!         chunk.apply(|s| s * 0.5);
+//!         Ok(())
+//!     })
+//!     .play()?;
 //!
-//! pipeline::run_finalized(&mut source, sink, &mut buffer).unwrap();
+//! // Record ten seconds.
+//! DeviceCapture::from_default_input(None)?
+//!     .take(Duration::from_secs(10))
+//!     .save("recording.wav")?;
+//! # Ok(())
 //! # }
+//! # #[cfg(not(all(feature = "wav", feature = "flac", feature = "device", feature = "resampling")))]
+//! # fn main() {}
 //! ```
+//!
+//! For full control, call [`fill_chunk`](AudioStream::fill_chunk) and
+//! [`write_chunk`](AudioSink::write_chunk) in a loop of your own.
 //!
 //! # Device I/O
 //!
@@ -79,11 +86,18 @@
 #![deny(clippy::undocumented_unsafe_blocks)]
 #![warn(missing_docs)]
 
+/// Sources made from other sources.
+pub mod adapters;
 /// Choosing a sound device.
 #[cfg(feature = "device")]
 pub mod devices;
 /// Error types.
 pub mod error;
+/// Files of any supported type.
+#[cfg(any(feature = "wav", feature = "flac", feature = "aiff"))]
+pub mod file;
+/// Sample rate and channel count.
+pub mod format;
 /// Adapters for rodio and async code.
 pub mod interop;
 /// Moves a whole source into a sink.
@@ -104,6 +118,11 @@ pub(crate) mod device;
 pub(crate) mod ring;
 
 pub use error::{StreamingError, StreamingResult};
+#[cfg(any(feature = "wav", feature = "flac"))]
+pub use file::FileSink;
+#[cfg(any(feature = "wav", feature = "flac", feature = "aiff"))]
+pub use file::{FileStream, open};
+pub use format::AudioFormat;
 pub use traits::{AudioSink, AudioStream};
 
 #[cfg(feature = "resampling")]
@@ -134,6 +153,12 @@ pub use interop::AsyncAudioStream;
 pub use interop::{RodioErrors, RodioSource};
 
 // Compiles the README's examples.
-#[cfg(all(doctest, feature = "wav", feature = "flac", feature = "device"))]
+#[cfg(all(
+    doctest,
+    feature = "wav",
+    feature = "flac",
+    feature = "device",
+    feature = "resampling"
+))]
 #[doc = include_str!("../README.md")]
 struct Readme;

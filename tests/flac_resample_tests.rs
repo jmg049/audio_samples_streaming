@@ -5,7 +5,7 @@
 use std::io::Cursor;
 use std::num::{NonZeroU32, NonZeroUsize};
 
-use audio_samples::{AudioSamples, I24, sample_rate};
+use audio_samples::{AudioSamples, I24};
 use audio_samples_streaming::{
     AudioSink, AudioStream, FlacFileSink, FlacFileStream, ResampledStream, ResamplingQuality,
     WavFileSink, WavFileStream, pipeline,
@@ -140,15 +140,13 @@ fn resampling_in_chunks_equals_resampling_at_once() {
         (22_050, 44_100),
         (8_000, 8_000),
     ] {
-        for (channels, input, output) in [(1, 1024, 512), (2, 100, 777), (3, 4096, 4096)] {
+        for (channels, output) in [(1, 512), (2, 777), (3, 4096)] {
             let frames = 10_007;
             let signal = tone(channels, frames, from);
             let quality = ResamplingQuality::High;
             let whole = audio_samples::resample(&signal, nz(to), quality).unwrap();
             let source = WavFileStream::<_, f32>::new(wav(&signal)).unwrap();
-            let mut source =
-                ResampledStream::new(source, blank(channels, input, from), nz(to), quality)
-                    .unwrap();
+            let mut source = ResampledStream::new(source, to, quality).unwrap();
             let got = collect(&mut source, blank(channels, output, to));
             let want = whole.to_interleaved_vec();
             let frames_out = (frames as u64 * u64::from(to)).div_ceil(u64::from(from));
@@ -168,13 +166,7 @@ fn resampling_in_chunks_equals_resampling_at_once() {
 fn resampling_restarts_after_a_seek() {
     let signal = tone(2, 5000, 44_100);
     let source = WavFileStream::<_, f32>::new(wav(&signal)).unwrap();
-    let mut source = ResampledStream::new(
-        source,
-        blank(2, 256, 44_100),
-        nz(48_000),
-        ResamplingQuality::Medium,
-    )
-    .unwrap();
+    let mut source = ResampledStream::new(source, 48_000, ResamplingQuality::Medium).unwrap();
     let first = collect(&mut source, blank(2, 300, 48_000));
     source.restart_with(|s| s.reset()).unwrap();
     assert_eq!(collect(&mut source, blank(2, 300, 48_000)), first);
@@ -183,13 +175,7 @@ fn resampling_restarts_after_a_seek() {
 #[test]
 fn resampling_checks_the_buffer() {
     let source = WavFileStream::<_, f32>::new(wav(&tone(2, 100, 44_100))).unwrap();
-    let mut source = ResampledStream::new(
-        source,
-        blank(2, 64, 44_100),
-        sample_rate!(48000),
-        ResamplingQuality::Fast,
-    )
-    .unwrap();
+    let mut source = ResampledStream::new(source, 48_000, ResamplingQuality::Fast).unwrap();
     assert!(source.fill_chunk(&mut blank(2, 64, 44_100)).is_err());
     assert!(source.fill_chunk(&mut blank(1, 64, 48_000)).is_err());
     assert_eq!(

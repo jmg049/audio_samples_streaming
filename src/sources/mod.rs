@@ -19,3 +19,6 @@ pub use device::DeviceCapture;
 pub use flac::FlacFileStream;
 #[cfg(feature = "wav")]
 pub use wav::WavFileStream;
+
+#[cfg(any(feature = "wav", feature = "aiff"))]
+mod full_read;

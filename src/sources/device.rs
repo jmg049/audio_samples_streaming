@@ -12,6 +12,7 @@ use non_empty_slice::NonEmptySlice;
 use crate::device::{Link, for_format, open, try_set_rt_priority};
 use crate::devices::{AudioDevice, DeviceOptions, choose};
 use crate::error::StreamingError;
+use crate::format::AudioFormat;
 use crate::ring::pop_all;
 use crate::traits::AudioStream;
 
@@ -29,6 +30,7 @@ pub struct DeviceCapture {
     consumer: rtrb::Consumer<f32>,
     channels: u16,
     sample_rate: u32,
+    format: AudioFormat,
     scratch: Vec<f32>,
     link: Arc<Link>,
 }
@@ -86,6 +88,7 @@ impl DeviceCapture {
         Ok(Self {
             stream,
             consumer,
+            format: AudioFormat::new(supported.sample_rate(), u32::from(supported.channels()))?,
             channels: supported.channels(),
             sample_rate: supported.sample_rate(),
             scratch: Vec::new(),
@@ -136,6 +139,10 @@ impl DeviceCapture {
 impl AudioStream for DeviceCapture {
     type Sample = f32;
     type Error = StreamingError;
+
+    fn format(&self) -> AudioFormat {
+        self.format
+    }
 
     /// Fills the whole buffer, waiting for the device as needed.
     ///

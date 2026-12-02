@@ -1,6 +1,12 @@
+use std::num::NonZeroUsize;
+use std::time::Duration;
+
 use audio_samples::{AudioSamples, traits::StandardSample};
 
-use crate::error::StreamingError;
+use crate::adapters::{Process, Take, fill_exact};
+use crate::error::{StreamingError, StreamingResult};
+use crate::format::AudioFormat;
+use crate::pipeline;
 
 /// Pull-based audio source.
 ///
@@ -14,6 +20,9 @@ pub trait AudioStream {
     /// The error type, convertible to [`StreamingError`].
     type Error: Into<StreamingError>;
 
+    /// The sample rate and channel count of the audio. They never change.
+    fn format(&self) -> AudioFormat;
+
     /// Fill `buffer` with the next chunk of audio frames.
     ///
     /// Returns `Ok(Some(n))` where `n` is the number of frames written, from 1 to the number
@@ -24,6 +33,189 @@ pub trait AudioStream {
         &mut self,
         buffer: &mut AudioSamples<'static, Self::Sample>,
     ) -> Result<Option<usize>, Self::Error>;
+
+    /// A silent buffer of `frames` frames in this source's format, for
+    /// [`fill_chunk`](Self::fill_chunk).
+    fn buffer(&self, frames: NonZeroUsize) -> AudioSamples<'static, Self::Sample> {
+        self.format().buffer(frames)
+    }
+
+    /// Change every chunk with `function`, which must keep its format and length.
+    ///
+    /// `function` sees one chunk at a time, so an operation that needs the audio before it, such
+    /// as a filter, has to keep that itself.
+    fn process<F>(self, function: F) -> Process<Self, F>
+    where
+        Self: Sized,
+        F: FnMut(&mut AudioSamples<'static, Self::Sample>) -> StreamingResult<()>,
+    {
+        Process::new(self, function)
+    }
+
+    /// Stop after `duration`, or at the end if that is sooner.
+    fn take(self, duration: Duration) -> Take<Self>
+    where
+        Self: Sized,
+    {
+        Take::new(self, duration)
+    }
+
+    /// Convert to `sample_rate` hertz at high quality. For another quality use
+    /// [`ResampledStream::new`](crate::ResampledStream::new).
+    ///
+    /// # Errors
+    /// `sample_rate` is zero or too far from the source's.
+    #[cfg(feature = "resampling")]
+    fn resample(self, sample_rate: u32) -> StreamingResult<crate::ResampledStream<Self>>
+    where
+        Self: Sized,
+        Self::Sample: 'static,
+    {
+        crate::ResampledStream::new(self, sample_rate, crate::ResamplingQuality::High)
+    }
+
+    /// Write everything to `sink` and finalize it. Returns the number of frames.
+    ///
+    /// # Errors
+    /// Reading or writing fails.
+    fn write_to<K>(mut self, sink: K) -> StreamingResult<usize>
+    where
+        Self: Sized,
+        Self::Sample: 'static,
+        K: AudioSink<Sample = Self::Sample>,
+    {
+        let mut buffer = self.buffer(CHUNK);
+        pipeline::run_finalized(&mut self, sink, &mut buffer)
+    }
+
+    /// Write everything to a WAV or FLAC file, chosen by the extension. Returns the number of
+    /// frames. WAV keeps the sample type.
+    ///
+    /// # Errors
+    /// The file cannot be created in this format, or reading or writing fails.
+    #[cfg(any(feature = "wav", feature = "flac"))]
+    fn save<P: AsRef<std::path::Path>>(self, path: P) -> StreamingResult<usize>
+    where
+        Self: Sized,
+        Self::Sample: 'static,
+    {
+        let sink = crate::FileSink::create(path, self.format())?;
+        self.write_to(sink)
+    }
+
+    /// Play everything on the default output device, and wait until it has been heard. Returns
+    /// the number of frames.
+    ///
+    /// The device is opened at the source's sample rate, and in its channel count unless that is
+    /// one, which plays on every channel.
+    ///
+    /// # Errors
+    /// There is no output device, it does not support the format, or reading or playing fails.
+    #[cfg(feature = "device")]
+    fn play(self) -> StreamingResult<usize>
+    where
+        Self: Sized + AudioStream<Sample = f32>,
+    {
+        let device = crate::AudioDevice::default_output().ok_or_else(|| {
+            StreamingError::from(cpal::Error::new(cpal::ErrorKind::DeviceNotAvailable))
+        })?;
+        self.play_on(&device)
+    }
+
+    /// Play everything on `device`, as [`play`](Self::play) does.
+    ///
+    /// # Errors
+    /// As for [`play`](Self::play).
+    #[cfg(feature = "device")]
+    fn play_on(self, device: &crate::AudioDevice) -> StreamingResult<usize>
+    where
+        Self: Sized + AudioStream<Sample = f32>,
+    {
+        let format = self.format();
+        let mut options = crate::DeviceOptions::new().sample_rate(format.sample_rate.get());
+        if format.channels.get() > 1 {
+            options = options.channels(u16::try_from(format.channels.get()).map_err(|_| {
+                StreamingError::Unsupported(format!("{} channels", format.channels))
+            })?);
+        }
+        let sink = crate::DevicePlayback::open(device, &options)?;
+        self.write_to(sink)
+    }
+
+    /// Read everything into memory. Do not use it on a source that has no end.
+    ///
+    /// # Errors
+    /// Reading fails, or there is no audio ([`StreamingError::Exhausted`]).
+    fn read_to_end(mut self) -> StreamingResult<AudioSamples<'static, Self::Sample>>
+    where
+        Self: Sized,
+        Self::Sample: 'static,
+    {
+        let format = self.format();
+        let channels = format.channels.get() as usize;
+        let mut interleaved = Vec::new();
+        let mut buffer = self.buffer(CHUNK);
+        while fill_exact(&mut self, &mut buffer)?.is_some() {
+            interleaved.extend(buffer.to_interleaved_vec());
+            if buffer.samples_per_channel() != CHUNK {
+                buffer = format.buffer(CHUNK);
+            }
+        }
+        let frames = NonZeroUsize::new(interleaved.len() / channels);
+        let mut out = format.buffer(frames.ok_or(StreamingError::Exhausted)?);
+        let planar = out
+            .as_multi_channel_mut()
+            .and_then(|m| m.as_slice_mut())
+            .ok_or_else(|| StreamingError::Parameter("buffer not contiguous".into()))?;
+        let frames = planar.len() / channels;
+        for (i, &s) in interleaved.iter().enumerate() {
+            planar[(i % channels) * frames + i / channels] = s;
+        }
+        Ok(out)
+    }
+
+    /// Call `function` with every chunk of `frames` frames. The last can be shorter. Returns the
+    /// number of frames.
+    ///
+    /// # Errors
+    /// Reading or `function` fails.
+    fn for_each_chunk<F>(mut self, frames: NonZeroUsize, mut function: F) -> StreamingResult<usize>
+    where
+        Self: Sized,
+        Self::Sample: 'static,
+        F: FnMut(&AudioSamples<'static, Self::Sample>) -> StreamingResult<()>,
+    {
+        let mut total = 0;
+        let mut buffer = self.buffer(frames);
+        while let Some(n) = fill_exact(&mut self, &mut buffer)? {
+            function(&buffer)?;
+            total += n;
+            if buffer.samples_per_channel() != frames {
+                buffer = self.buffer(frames);
+            }
+        }
+        Ok(total)
+    }
+}
+
+/// Frames moved at a time when the caller does not say.
+const CHUNK: NonZeroUsize = NonZeroUsize::new(4096).unwrap();
+
+/// Lets a source be used by an adapter and kept.
+impl<S: AudioStream + ?Sized> AudioStream for &mut S {
+    type Sample = S::Sample;
+    type Error = S::Error;
+
+    fn format(&self) -> AudioFormat {
+        (**self).format()
+    }
+
+    fn fill_chunk(
+        &mut self,
+        buffer: &mut AudioSamples<'static, Self::Sample>,
+    ) -> Result<Option<usize>, Self::Error> {
+        (**self).fill_chunk(buffer)
+    }
 }
 
 /// Push-based audio sink.

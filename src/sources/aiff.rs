@@ -8,7 +8,10 @@ use audio_samples::traits::StandardSample;
 use audio_samples_io::ReadSeek;
 use audio_samples_io::aiff::StreamedAiffFile;
 use audio_samples_io::error::AudioIOError;
+use audio_samples_io::traits::AudioStreamReader;
 
+use crate::format::AudioFormat;
+use crate::sources::full_read::FullRead;
 use crate::traits::AudioStream;
 
 /// An [`AudioStream`] that reads frames from an AIFF/AIFF-C file on demand.
@@ -17,15 +20,25 @@ use crate::traits::AudioStream;
 /// parsed on construction; audio data is read one chunk at a time via
 /// [`fill_chunk`](AudioStream::fill_chunk).
 pub struct AiffFileStream<R: ReadSeek, T: StandardSample> {
-    inner: StreamedAiffFile<R>,
+    inner: StreamedAiffFile<FullRead<R>>,
+    format: AudioFormat,
     _marker: PhantomData<T>,
 }
 
 impl<R: ReadSeek, T: StandardSample> AiffFileStream<R, T> {
     /// Create a stream from any `Read + Seek` source.
     pub fn new(reader: R) -> Result<Self, AudioIOError> {
+        let inner = StreamedAiffFile::new(FullRead(reader))?;
+        let (rate, channels) = (
+            AudioStreamReader::sample_rate(&inner),
+            AudioStreamReader::num_channels(&inner),
+        );
+        let format = AudioFormat::new(rate, u32::from(channels)).map_err(|e| {
+            AudioIOError::corrupted_data_simple("Invalid audio format", e.to_string())
+        })?;
         Ok(Self {
-            inner: StreamedAiffFile::new(reader)?,
+            inner,
+            format,
             _marker: PhantomData,
         })
     }
@@ -72,6 +85,10 @@ impl<T: StandardSample + 'static> AiffFileStream<BufReader<File>, T> {
 impl<R: ReadSeek, T: StandardSample + 'static> AudioStream for AiffFileStream<R, T> {
     type Sample = T;
     type Error = AudioIOError;
+
+    fn format(&self) -> AudioFormat {
+        self.format
+    }
 
     fn fill_chunk(
         &mut self,

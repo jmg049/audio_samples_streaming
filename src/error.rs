@@ -16,9 +16,7 @@ pub enum StreamingError {
     #[error(transparent)]
     AudioIO(#[from] audio_samples_io::AudioIOError),
 
-    /// The stream has no more data to produce.
-    ///
-    /// Returned by sources that signal exhaustion through an error rather than `Ok(None)`.
+    /// There was no audio to read. A source at its end returns `Ok(None)` instead.
     #[error("stream exhausted")]
     Exhausted,
 

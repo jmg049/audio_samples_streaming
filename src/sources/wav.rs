@@ -7,8 +7,11 @@ use audio_samples::AudioSamples;
 use audio_samples::traits::StandardSample;
 use audio_samples_io::ReadSeek;
 use audio_samples_io::error::AudioIOError;
+use audio_samples_io::traits::AudioStreamReader;
 use audio_samples_io::wav::StreamedWavFile;
 
+use crate::format::AudioFormat;
+use crate::sources::full_read::FullRead;
 use crate::traits::AudioStream;
 
 /// An [`AudioStream`] that reads frames from a WAV file on demand.
@@ -16,15 +19,25 @@ use crate::traits::AudioStream;
 /// Wraps [`StreamedWavFile`] from `audio_samples_io`. The file is parsed on construction;
 /// audio data is read one chunk at a time via [`fill_chunk`](AudioStream::fill_chunk).
 pub struct WavFileStream<R: ReadSeek, T: StandardSample> {
-    inner: StreamedWavFile<R>,
+    inner: StreamedWavFile<FullRead<R>>,
+    format: AudioFormat,
     _marker: PhantomData<T>,
 }
 
 impl<R: ReadSeek, T: StandardSample> WavFileStream<R, T> {
     /// Create a stream from any `Read + Seek` source.
     pub fn new(reader: R) -> Result<Self, AudioIOError> {
+        let inner = StreamedWavFile::new(FullRead(reader))?;
+        let (rate, channels) = (
+            AudioStreamReader::sample_rate(&inner),
+            AudioStreamReader::num_channels(&inner),
+        );
+        let format = AudioFormat::new(rate, u32::from(channels)).map_err(|e| {
+            AudioIOError::corrupted_data_simple("Invalid audio format", e.to_string())
+        })?;
         Ok(Self {
-            inner: StreamedWavFile::new(reader)?,
+            inner,
+            format,
             _marker: PhantomData,
         })
     }
@@ -71,6 +84,10 @@ impl<T: StandardSample + 'static> WavFileStream<BufReader<File>, T> {
 impl<R: ReadSeek, T: StandardSample + 'static> AudioStream for WavFileStream<R, T> {
     type Sample = T;
     type Error = AudioIOError;
+
+    fn format(&self) -> AudioFormat {
+        self.format
+    }
 
     fn fill_chunk(
         &mut self,

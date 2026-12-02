@@ -1,0 +1,28 @@
+{
+  "title": "audio_samples_streaming: chunk-based audio streaming for Rust",
+  "description": "Moves audio_samples audio in chunks between files, audio devices, rodio and async code.",
+  "upload_type": "software",
+  "access_right": "open",
+  "license": "MIT",
+  "creators": [
+    {
+      "name": "Geraghty, Jack"
+    }
+  ],
+  "keywords": [
+    "audio",
+    "streaming",
+    "wav",
+    "flac",
+    "aiff",
+    "rust"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "10.1145/3793853.3799811",
+      "scheme": "doi",
+      "relation": "isSupplementTo",
+      "resource_type": "publication-conferencepaper"
+    }
+  ]
+}

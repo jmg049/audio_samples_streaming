@@ -2,203 +2,240 @@
 
 # AudioSamples Streaming
 
-## Chunk-based audio streaming in Rust using [`audio_samples`](https://docs.rs/audio_samples)
+## Read, process and play audio in chunks
 
 <img src="logo.png" title="AudioSamples Logo -- Ferrous' Mustachioed Cousin From East Berlin, Eisenhaltig" width="200"/>
 
-[![Crates.io][crate-img]][crate] [![Docs.rs][docs-img]][docs] [![License: MIT][license-img]][license]
+[![Crates.io][crate-img]][crate] [![Docs.rs][docs-img]][docs] [![License: MIT][license-img]][license] [![DOI][doi-img]][doi]
+
 </div>
 
 ---
 
-Chunk-based audio streaming for Rust. Reads and writes [`AudioSamples`](https://docs.rs/audio_samples) buffers through a common trait interface; WAV files, FLAC files, hardware devices, rodio, and async runtimes all speak the same language.
+## Overview
 
-## The AudioSamples Ecosystem
+Loading a whole file before working on it is simple, but a long recording may not
+fit in memory, and a microphone has no end to load. Such audio has to be handled a
+chunk at a time.
 
-```text
-audio_samples
-├── core types, signal generation, DSP, analysis
-├── audio_samples_io
-│   └── file I/O: read and write WAV and FLAC
-├── audio_samples_python
-│   └── python bindings via PyO3
-├── audio_samples_streaming
-│   └── streaming pipeline, device I/O, rodio, async
-└── audio_samples_ml
-    └── STT and TTS integrations
+`audio_samples_streaming` moves audio in chunks between files, sound devices,
+[rodio](https://docs.rs/rodio) and async code. Each chunk is an
+[`AudioSamples<T>`](https://docs.rs/audio_samples), so it carries its sample rate,
+channel count and sample type, and the operations of `audio_samples` work on it.
+
+Two traits cover every case:
+
+- A source implements `AudioStream`. `fill_chunk` fills a buffer you own and
+  returns the number of frames, or `None` at the end.
+- A sink implements `AudioSink`. `write_chunk` takes a chunk, and `finalize` ends
+  the output.
+
+A frame is one sample from each channel.
+
+---
+
+## Installation
+
+```bash
+cargo add audio_samples audio_samples_streaming --features audio_samples_streaming/wav
 ```
 
-| Crate | What it provides | Start here if... |
-|---|---|---|
-| [`audio_samples`](https://crates.io/crates/audio_samples) | `AudioSamples<T>`, core types, signal generation, DSP, analysis | You need in-memory audio representations or signal processing primitives |
-| [`audio_samples_io`](https://crates.io/crates/audio_samples_io) | Read and write WAV and FLAC files | You need to load or save audio files with minimal setup |
-| [`audio_samples_python`](https://crates.io/crates/audio_samples_python) | Python bindings via PyO3 and NumPy interop | You want to use the library from Python or integrate with Python workflows |
-| [`audio_samples_streaming`](https://crates.io/crates/audio_samples_streaming) | Chunk-based streaming, real-time device I/O, async pipelines | You need real-time audio processing or streaming pipelines |
-| [`audio_samples_ml`](https://crates.io/crates/audio_samples_ml) | Speech-to-text (STT) and text-to-speech (TTS) integrations | You want to integrate transcription or synthesis into your audio pipeline |
+No features are on by default. Enable the ones you need; see
+[Features](#features). On Linux, `device` and `rodio` need the ALSA development
+files (`libasound2-dev` on Debian and Ubuntu). The minimum Rust version is 1.95.
 
-## Core concepts
+---
 
-Two traits drive everything:
+## Quick Start
 
-- **`AudioStream`** — pull source. `fill_chunk(&mut buffer)` returns `Ok(Some(n))` per chunk, `Ok(None)` when exhausted.
-- **`AudioSink`** — push destination. `write_chunk(&buffer)`, then `finalize()` when done.
+### Copy a file
 
-A pre-allocated `AudioSamples` buffer is passed to every call. No per-chunk allocation.
+The buffer sets the chunk size, here 1024 frames. `run_finalized` copies every
+chunk and finalizes the sink. Enable the `wav` feature.
 
-## Sources and sinks
+```rust,no_run
+use audio_samples::{AudioSamples, nzu};
+use audio_samples_streaming::{StreamingResult, WavFileSink, WavFileStream, pipeline};
+use std::num::NonZeroU32;
 
-| Type | Direction | Feature |
-|------|-----------|---------|
-| `WavFileStream` | source | `wav` |
-| `WavFileSink` | sink | `wav` |
-| `FlacFileStream` | source | `flac` |
-| `DeviceCapture` | source | `device` |
-| `DevicePlayback` | sink | `device` |
-| `RodioSource` | source adapter | `rodio` |
-| `AsyncAudioStream` | stream adapter | `async` |
+fn main() -> StreamingResult<()> {
+    let mut source = WavFileStream::<_, f32>::open("input.wav")?;
+    let (channels, rate) = (source.num_channels(), source.sample_rate());
 
-## Quick start
+    // 32-bit float output. Use `create_typed` for another sample type.
+    let sink = WavFileSink::<_, f32>::create("output.wav", channels, rate)?;
 
-**WAV to WAV** — read a WAV file chunk by chunk and write it out, optionally processing each chunk in between:
+    let mut buffer = AudioSamples::<f32>::zeros_multi_channel(
+        NonZeroU32::new(u32::from(channels)).expect("a WAV file has channels"),
+        nzu!(1024),
+        NonZeroU32::new(rate).expect("a WAV file has a sample rate"),
+    );
 
-```rust
-use audio_samples::AudioSamples;
-use audio_samples_streaming::{WavFileStream, WavFileSink, pipeline};
-use std::num::{NonZeroU32, NonZeroUsize};
-
-let mut source = WavFileStream::<_, f32>::open("input.wav")?;
-let mut sink   = WavFileSink::<_, f32>::create("output.wav", source.num_channels(), source.sample_rate())?;
-
-let mut buffer = AudioSamples::<f32>::zeros_multi_channel(
-    NonZeroU32::new(source.num_channels() as u32).unwrap(),
-    NonZeroUsize::new(1024).unwrap(),
-    NonZeroU32::new(source.sample_rate()).unwrap(),
-);
-
-pipeline::run(&mut source, &mut sink, &mut buffer)?;
-sink.finalize()?;
-```
-
-**Choosing output bit depth** — use `create_typed` when you need 24-bit or 32-bit integer output:
-
-```rust
-use audio_samples_streaming::WavFileSink;
-use audio_samples_io::ValidatedSampleType;
-
-let sink = WavFileSink::<_, f32>::create_typed("out.wav", 2, 48000, ValidatedSampleType::I24)?;
-```
-
-**Device playback** — stream a WAV file to speakers with a 10 ms target period:
-
-```rust
-use audio_samples_streaming::{WavFileStream, DevicePlayback, pipeline};
-use std::time::Duration;
-
-let mut source = WavFileStream::<_, f32>::open("input.wav")?;
-let mut sink   = DevicePlayback::from_default_output(Some(Duration::from_millis(10)))?;
-
-let mut buffer = AudioSamples::<f32>::zeros_multi_channel(
-    NonZeroU32::new(source.num_channels() as u32).unwrap(),
-    NonZeroUsize::new(1024).unwrap(),
-    NonZeroU32::new(source.sample_rate()).unwrap(),
-);
-
-pipeline::run(&mut source, &mut sink, &mut buffer)?;
-sink.finalize()?;
-```
-
-**Device capture** — record the microphone to a WAV file using device-reported format:
-
-```rust
-use audio_samples_streaming::{DeviceCapture, WavFileSink, AudioStream, AudioSink};
-use std::time::Duration;
-
-let mut source = DeviceCapture::from_default_input(Some(Duration::from_millis(10)))?;
-let mut sink   = WavFileSink::<_, f32>::create("capture.wav", source.channels(), source.sample_rate())?;
-
-let mut buffer = AudioSamples::<f32>::zeros_multi_channel(
-    NonZeroU32::new(source.channels() as u32).unwrap(),
-    NonZeroUsize::new(1024).unwrap(),
-    NonZeroU32::new(source.sample_rate()).unwrap(),
-);
-
-while let Some(_) = source.fill_chunk(&mut buffer)? {
-    sink.write_chunk(&buffer)?;
+    let frames = pipeline::run_finalized(&mut source, sink, &mut buffer)?;
+    println!("copied {frames} frames");
+    Ok(())
 }
-sink.finalize()?;
 ```
 
-## Device I/O and low-latency use
+### Process each chunk
 
-Both `DeviceCapture` and `DevicePlayback` are built for low-latency work:
+Write the loop yourself to change the audio on the way through. A file source
+shortens the buffer to fit the last chunk, so the buffer always holds exactly the
+frames that were read. Make a new buffer before reusing it for another file.
 
-- **Lock-free data path** — rtrb SPSC ring buffer between the cpal callback and the application thread. No locks cross the real-time boundary.
-- **Condvar notification** — the application thread sleeps on a condvar; the RT callback wakes it immediately. No spin-sleep.
-- **Period size control** — pass `Some(Duration)` to request a target callback period. `None` uses the driver default. Shorter periods mean lower latency but require more stable scheduling.
-- **RT thread priority** — on Linux, the callback thread attempts `SCHED_FIFO` priority on its first invocation. This silently fails without `CAP_SYS_NICE` or rtkit access. For production, add the audio group to `/etc/security/limits.d/audio.conf`:
+```rust,no_run
+use audio_samples::{AudioSamples, nzu};
+use audio_samples_streaming::{AudioSink, AudioStream, FlacFileStream, StreamingResult, WavFileSink};
+use std::num::NonZeroU32;
 
-  ```
-  @audio - rtprio 95
-  @audio - memlock unlimited
-  ```
+fn main() -> StreamingResult<()> {
+    let mut source = FlacFileStream::<_, f32>::open("input.flac")?;
+    let (channels, rate) = (source.channels(), source.sample_rate());
+    let mut sink = WavFileSink::<_, f32>::create("quieter.wav", channels, rate)?;
 
-- **Xrun counting** — `.xruns()` returns the cumulative count of capture overflows and playback underruns. Non-zero means lost audio; increase the period or reduce processing load to eliminate them.
+    let mut buffer = AudioSamples::<f32>::zeros_multi_channel(
+        NonZeroU32::new(u32::from(channels)).expect("a FLAC file has channels"),
+        nzu!(1024),
+        NonZeroU32::new(rate).expect("a FLAC file has a sample rate"),
+    );
 
-### Typical period targets
-
-| `target_latency` | Suitability |
-|-----------------|------------|
-| `None` | General use, file playback |
-| `from_millis(10)` | Applications, monitoring |
-| `from_millis(5)` | Live processing, plugin hosts |
-| `from_millis(2)` | Professional; requires RT scheduling and JACK/PipeWire |
-
-## FLAC
-
-`FlacFileStream` decodes FLAC frames incrementally as the pipeline consumes them — memory stays bounded by one FLAC block regardless of file length, the same model as `WavFileStream`.
-
-```rust
-use audio_samples_streaming::FlacFileStream;
-
-let mut source = FlacFileStream::<_, f32>::open("input.flac")?;
-println!("{} Hz  {} ch  {} frames", source.sample_rate(), source.channels(), source.total_frames());
+    while source.fill_chunk(&mut buffer)?.is_some() {
+        buffer.apply(|sample| sample * 0.5);
+        sink.write_chunk(&buffer)?;
+    }
+    sink.finalize()?;
+    Ok(())
+}
 ```
 
-## Features
+### Record from a microphone
 
-```toml
-[dependencies]
-audio_samples_streaming = { version = "...", features = ["wav", "device"] }
+Enable the `device` and `wav` features. A device chooses its own sample rate and
+channel count, so ask it before making the buffer. A one-channel device needs a
+mono buffer.
+
+```rust,no_run
+use audio_samples::{AudioSamples, nzu};
+use audio_samples_streaming::{AudioSink, AudioStream, DeviceCapture, StreamingResult, WavFileSink};
+use std::num::NonZeroU32;
+
+fn main() -> StreamingResult<()> {
+    // `None` lets the driver choose how often it delivers audio.
+    let mut source = DeviceCapture::from_default_input(None)?;
+    let mut sink = WavFileSink::<_, f32>::create("recording.wav", source.channels(), source.sample_rate())?;
+
+    let rate = NonZeroU32::new(source.sample_rate()).expect("a device has a sample rate");
+    let mut buffer = match NonZeroU32::new(u32::from(source.channels())) {
+        Some(channels) if channels.get() > 1 => {
+            AudioSamples::<f32>::zeros_multi_channel(channels, nzu!(1024), rate)
+        }
+        _ => AudioSamples::<f32>::zeros_mono(nzu!(1024), rate),
+    };
+
+    // About ten seconds. A device never reports the end.
+    for _ in 0..(10 * source.sample_rate() / 1024) {
+        source.fill_chunk(&mut buffer)?;
+        sink.write_chunk(&buffer)?;
+    }
+    sink.finalize()?;
+    Ok(())
+}
 ```
 
-| Feature | Enables |
-|---------|---------|
-| `wav` | `WavFileStream`, `WavFileSink` |
-| `flac` | `FlacFileStream` |
-| `device` | `DeviceCapture`, `DevicePlayback` via cpal |
-| `rodio` | `RodioSource` adapter |
-| `async` | `AsyncAudioStream` adapter |
+---
 
-No features are enabled by default.
+## Sources and Sinks
+
+| Type               | Role                                   | Feature  |
+| ------------------ | -------------------------------------- | -------- |
+| `WavFileStream`    | Reads WAV                              | `wav`    |
+| `FlacFileStream`   | Reads FLAC                             | `flac`   |
+| `AiffFileStream`   | Reads AIFF and AIFF-C                  | `aiff`   |
+| `DeviceCapture`    | Records from an input device (`f32`)   | `device` |
+| `WavFileSink`      | Writes WAV                             | `wav`    |
+| `DevicePlayback`   | Plays to an output device (`f32`)      | `device` |
+| `RodioSource`      | Gives a source (`f32`) to rodio        | `rodio`  |
+| `AsyncAudioStream` | Makes a source a `futures_core::Stream` | `async`  |
+
+File sources read from a path or from any `Read + Seek` value, and can seek. Any
+type that implements `AudioStream` or `AudioSink` works with the rest of the crate.
+
+---
+
+## Device Audio
+
+- **Latency.** `from_default_input` and `from_default_output` take the time you
+  want between device callbacks. Shorter times lower the delay and leave less time
+  to process each chunk.
+- **Dropouts.** `xruns()` counts the times a capture buffer overflowed or a playback
+  buffer ran short. Playback also counts the silence at the start and end.
+- **Format.** Playback does not resample. A chunk with a different sample rate is an
+  error, as is one with a different channel count, unless it is mono, which plays on
+  every channel. Devices that use `f32`, `i16` or `u8` samples are supported.
+- **Pausing.** `pause` and `resume` stop and start the device. Some drivers cannot
+  pause and return an error.
+- **Priority.** On Linux the callback asks for real-time priority and carries on
+  without it if the system refuses.
+
+---
+
+## <a name="features">Features</a>
+
+| Feature  | Enables                                       |
+| -------- | --------------------------------------------- |
+| `wav`    | `WavFileStream`, `WavFileSink`                |
+| `flac`   | `FlacFileStream`                              |
+| `aiff`   | `AiffFileStream`                              |
+| `device` | `DeviceCapture`, `DevicePlayback`, through cpal |
+| `rodio`  | `RodioSource`                                 |
+| `async`  | `AsyncAudioStream`                            |
+
+`AsyncAudioStream` reads on the thread that polls it, so a slow source blocks that
+thread.
+
+---
+
+## Documentation
+
+Full API documentation: [https://docs.rs/audio_samples_streaming](https://docs.rs/audio_samples_streaming).
+
+---
 
 ## Examples
 
-Run any example with `cargo run --example <name> --features <features>`:
+Run one with, for example:
 
-| Example | Features | Description |
-|---------|----------|-------------|
-| `file_to_file` | `wav` | WAV → WAV via `pipeline::run` |
-| `manual_loop` | `wav` | Manual chunk loop with processing hooks |
-| `device_playback` | `device,wav` | Stream WAV to speakers |
-| `device_capture` | `device,wav` | Record microphone to WAV |
-| `device_passthrough` | `device` | Real-time mic → speakers |
-| `rodio_source` | `rodio,wav` | Stream WAV via rodio |
-| `async_stream` | `async,wav` | WAV as async stream |
+```bash
+cargo run --example file_to_file --features wav -- input.wav output.wav
+```
 
-## Contributing
+| Example              | Features       | What it does                     |
+| -------------------- | -------------- | -------------------------------- |
+| `file_to_file`       | `wav`          | Copies a WAV file in chunks      |
+| `manual_loop`        | `wav`          | The same copy as a written-out loop |
+| `device_playback`    | `device,wav`   | Plays a WAV file                 |
+| `device_capture`     | `device,wav`   | Records to a WAV file            |
+| `device_passthrough` | `device`       | Plays the microphone live        |
+| `rodio_source`       | `rodio,wav`    | Plays a WAV file through rodio   |
+| `async_stream`       | `async,wav`    | Reads a WAV file as a `Stream`   |
 
-Contributions are welcome. Please submit a pull request and see
-[CONTRIBUTING.md](CONTRIBUTING.md) for guidance.
+---
+
+## Companion Crates
+
+- [`audio_samples`](https://github.com/jmg049/audio_samples): the audio type, processing and analysis
+- [`audio_samples_io`](https://github.com/jmg049/audio_samples_io): audio file decoding and encoding
+- [`audio_samples_ml`](https://github.com/jmg049/audio_samples_ml): speech to text and text to speech
+- [`audio_samples_qoe`](https://github.com/jmg049/audio_samples_qoe): audio quality metrics
+- [`audio_samples_python`](https://github.com/jmg049/audio_samples_python): Python bindings
+
+---
+
+## License
+
+MIT.
+
+---
 
 ## Citing
 
@@ -208,21 +245,32 @@ If you use AudioSamples in research, please cite:
 @inproceedings{geraghty2026audio,
   author    = {Geraghty, Jack and Golpayegani, Fatemeh and Hines, Andrew},
   title     = {Audio Made Simple: A Modern Framework for Audio Processing},
-  booktitle = {ACM Multimedia Systems Conference 2026 (MMSys '26)},
+  booktitle = {Proceedings of the ACM Multimedia Systems Conference 2026},
+  series    = {MMSys '26},
   year      = {2026},
-  month     = apr,
-  publisher = {ACM},
-  address   = {Hong Kong, Hong Kong},
-  doi       = {10.1145/3793853.3799811},
-  note      = {Accepted for publication}
+  pages     = {436--442},
+  numpages  = {7},
+  isbn      = {9798400724817},
+  publisher = {Association for Computing Machinery},
+  address   = {New York, NY, USA},
+  location  = {Hong Kong},
+  url       = {https://doi.org/10.1145/3793853.3799811},
+  doi       = {10.1145/3793853.3799811}
 }
 ```
 
+---
+
+## Contributing
+
+Contributions are welcome. Please open an issue or pull request, and see
+[CONTRIBUTING.md](CONTRIBUTING.md) for guidance.
+
 [crate]: https://crates.io/crates/audio_samples_streaming
 [crate-img]: https://img.shields.io/crates/v/audio_samples_streaming?style=for-the-badge&color=009E73&label=crates.io
-
 [docs]: https://docs.rs/audio_samples_streaming
 [docs-img]: https://img.shields.io/badge/docs.rs-online-009E73?style=for-the-badge&labelColor=gray
-
 [license-img]: https://img.shields.io/crates/l/audio_samples_streaming?style=for-the-badge&label=license&labelColor=gray
 [license]: https://github.com/jmg049/audio_samples_streaming/blob/main/LICENSE
+[doi-img]: https://img.shields.io/badge/DOI-10.1145%2F3793853.3799811-009E73?style=for-the-badge&labelColor=gray
+[doi]: https://doi.org/10.1145/3793853.3799811

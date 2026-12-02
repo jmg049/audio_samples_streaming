@@ -103,3 +103,8 @@ pub use sources::DeviceCapture;
 pub use interop::AsyncAudioStream;
 #[cfg(feature = "rodio")]
 pub use interop::RodioSource;
+
+// Compiles the README's examples.
+#[cfg(all(doctest, feature = "wav", feature = "flac", feature = "device"))]
+#[doc = include_str!("../README.md")]
+struct Readme;

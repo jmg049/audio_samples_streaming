@@ -7,6 +7,7 @@ use crate::adapters::{Process, Take, fill_exact};
 use crate::error::{StreamingError, StreamingResult};
 use crate::format::AudioFormat;
 use crate::pipeline;
+use crate::stop::StopHandle;
 
 /// Pull-based audio source.
 ///
@@ -33,6 +34,12 @@ pub trait AudioStream {
         &mut self,
         buffer: &mut AudioSamples<'static, Self::Sample>,
     ) -> Result<Option<usize>, Self::Error>;
+
+    /// A handle that makes a waiting call stop, if this source can wait for long. A source that
+    /// wraps another passes its handle on.
+    fn stop_handle(&self) -> Option<StopHandle> {
+        None
+    }
 
     /// A silent buffer of `frames` frames in this source's format, for
     /// [`fill_chunk`](Self::fill_chunk).
@@ -206,6 +213,10 @@ impl<S: AudioStream + ?Sized> AudioStream for &mut S {
     type Sample = S::Sample;
     type Error = S::Error;
 
+    fn stop_handle(&self) -> Option<StopHandle> {
+        (**self).stop_handle()
+    }
+
     fn format(&self) -> AudioFormat {
         (**self).format()
     }
@@ -236,6 +247,12 @@ pub trait AudioSink {
         &mut self,
         chunk: &AudioSamples<'static, Self::Sample>,
     ) -> Result<(), Self::Error>;
+
+    /// A handle that makes a waiting call stop, if this sink can wait for long. A sink that
+    /// wraps another passes its handle on.
+    fn stop_handle(&self) -> Option<StopHandle> {
+        None
+    }
 
     /// Flush any internally buffered data to the underlying destination.
     ///

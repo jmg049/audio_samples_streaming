@@ -9,11 +9,12 @@ use cpal::FromSample;
 use cpal::traits::{DeviceTrait, HostTrait};
 use non_empty_slice::NonEmptySlice;
 
-use crate::device::{Link, for_format, open, try_set_rt_priority};
+use crate::device::{DeviceControl, Link, for_format, open, try_set_rt_priority};
 use crate::devices::{AudioDevice, DeviceOptions, choose};
 use crate::error::StreamingError;
 use crate::format::AudioFormat;
 use crate::ring::{drain, drain_or_silence, push_all};
+use crate::stop::StopHandle;
 use crate::traits::AudioSink;
 
 /// An [`AudioSink`] that plays audio through an output device (speaker, headphones).
@@ -26,7 +27,7 @@ use crate::traits::AudioSink;
 /// invocation. This silently fails without `CAP_SYS_NICE` or rtkit — configure
 /// `/etc/security/limits.d/audio.conf` (`@audio - rtprio 95`) for production use.
 pub struct DevicePlayback {
-    stream: cpal::Stream,
+    control: DeviceControl,
     producer: rtrb::Producer<f32>,
     channels: u16,
     sample_rate: u32,
@@ -85,7 +86,7 @@ impl DevicePlayback {
                 for_format!(format, build_output(device, config, capacity, link))
             })?;
         Ok(Self {
-            stream,
+            control: DeviceControl::new(stream, Arc::clone(&link)),
             producer,
             format: AudioFormat::new(supported.sample_rate(), u32::from(supported.channels()))?,
             channels: supported.channels(),
@@ -98,6 +99,11 @@ impl DevicePlayback {
     /// The device's sample rate and channel count.
     pub fn format(&self) -> AudioFormat {
         self.format
+    }
+
+    /// Pauses, resumes and watches this device after something else owns it.
+    pub fn control(&self) -> DeviceControl {
+        self.control.clone()
     }
 
     /// Sample rate reported by the device. Use this to allocate `AudioSamples` buffers.
@@ -115,14 +121,14 @@ impl DevicePlayback {
     /// An underrun means the ring buffer was empty when the callback fired and silence
     /// was played. Ask for a longer period or reduce processing load to eliminate xruns.
     pub fn xruns(&self) -> u32 {
-        self.link.xruns.load(Ordering::Relaxed)
+        self.control.xruns()
     }
 
     /// Take the last error the device reported that did not end the stream.
     ///
     /// A lost device is also returned by every later read, write and flush.
     pub fn take_error(&self) -> Option<StreamingError> {
-        self.link.take_error().map(StreamingError::Device)
+        self.control.take_error()
     }
 
     /// Pause playback.
@@ -132,18 +138,28 @@ impl DevicePlayback {
     /// exactly where playback left off. While paused, a chunk that does not fit in the
     /// ring buffer is an error.
     pub fn pause(&self) -> Result<(), StreamingError> {
-        self.link.pause(&self.stream)
+        self.control.pause()
     }
 
     /// Resume playback after [`pause`](Self::pause).
     pub fn resume(&self) -> Result<(), StreamingError> {
-        self.link.resume(&self.stream)
+        self.control.resume()
+    }
+}
+
+impl Drop for DevicePlayback {
+    fn drop(&mut self) {
+        self.control.close();
     }
 }
 
 impl AudioSink for DevicePlayback {
     type Sample = f32;
     type Error = StreamingError;
+
+    fn stop_handle(&self) -> Option<StopHandle> {
+        Some(self.link.stop.clone())
+    }
 
     /// Queues the whole chunk, waiting for room as needed.
     ///
@@ -155,8 +171,8 @@ impl AudioSink for DevicePlayback {
         check_format(chunk, self.channels, self.sample_rate)?;
         self.link.check()?;
         interleave(chunk, self.channels, &mut self.interleaved)?;
-        if self.link.is_paused() && self.producer.slots() < self.interleaved.len() {
-            return Err(StreamingError::DevicePaused);
+        if self.producer.slots() < self.interleaved.len() {
+            self.link.check_paused()?;
         }
         push_all(
             &mut self.producer,
@@ -178,7 +194,7 @@ impl AudioSink for DevicePlayback {
         if played || queued {
             // The last block has left the ring but is still in the device.
             let delay = Duration::from_nanos(self.link.delay.load(Ordering::Acquire));
-            std::thread::sleep(delay.min(MAX_DEVICE_DELAY));
+            self.link.sleep(delay.min(MAX_DEVICE_DELAY))?;
         }
         Ok(())
     }

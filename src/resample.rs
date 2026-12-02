@@ -7,6 +7,7 @@ use audio_samples::{AudioSamples, StreamingResampler};
 use crate::error::{StreamingError, StreamingResult};
 use crate::format::AudioFormat;
 use crate::pipeline::{check_frames, truncate_chunk};
+use crate::stop::StopHandle;
 use crate::traits::AudioStream;
 
 /// Frames read from the inner source at a time.
@@ -125,6 +126,10 @@ where
 {
     type Sample = S::Sample;
     type Error = StreamingError;
+
+    fn stop_handle(&self) -> Option<StopHandle> {
+        self.inner.stop_handle()
+    }
 
     fn format(&self) -> AudioFormat {
         AudioFormat {

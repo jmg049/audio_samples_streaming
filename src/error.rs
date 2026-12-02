@@ -38,6 +38,20 @@ pub enum StreamingError {
     #[error("parameter error: {0}")]
     Parameter(String),
 
+    /// The source or sink was told to stop.
+    #[error("stopped")]
+    Stopped,
+
+    /// The async sink was closed, stopped or failed earlier.
+    #[cfg(feature = "async")]
+    #[error("the sink is closed")]
+    Closed,
+
+    /// The source or sink panicked on its worker thread.
+    #[cfg(feature = "async")]
+    #[error("panic on the worker thread: {0}")]
+    WorkerPanicked(String),
+
     /// An error from the audio device.
     #[cfg(feature = "device")]
     #[error("device error: {0}")]

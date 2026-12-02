@@ -49,6 +49,10 @@ features = ["playback"]
 version = "0.3"
 optional = true
 
+[dependencies.futures-sink]
+version = "0.3"
+optional = true
+
 [features]
 default = []
 wav   = ["audio_samples_io/wav"]
@@ -56,7 +60,7 @@ flac  = ["audio_samples_io/flac"]
 aiff  = ["audio_samples_io/aiff"]
 device = ["dep:cpal", "dep:rtrb", "dep:libc"]
 rodio = ["dep:rodio"]
-async = ["dep:futures-core"]
+async = ["dep:futures-core", "dep:futures-sink"]
 resampling = ["audio_samples/resampling"]
 
 [[example]]
@@ -93,11 +97,19 @@ required-features = ["async", "wav"]
 
 [dev-dependencies]
 criterion = { version = "0.8.2" }
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+futures-executor = "0.3"
+tokio = { version = "1", features = ["rt", "time"] }
 
 [[bench]]
 name = "device_io"
 harness = false
 required-features = ["device"]
+
+[[bench]]
+name = "streaming"
+harness = false
+required-features = ["wav", "flac", "resampling", "async"]
 
 [[bench]]
 name = "interleave"

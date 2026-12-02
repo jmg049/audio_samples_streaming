@@ -24,6 +24,7 @@
 //! | [`DevicePlayback`] | sink | `device` |
 //! | [`RodioSource`] | source adapter | `rodio` |
 //! | [`AsyncAudioStream`] | stream adapter | `async` |
+//! | [`AsyncAudioSink`] | sink adapter | `async` |
 //!
 //! No features are enabled by default.
 //!
@@ -109,6 +110,8 @@ pub mod resample;
 pub mod sinks;
 /// Sources.
 pub mod sources;
+/// Stopping a source or sink from another thread.
+pub mod stop;
 /// The source and sink traits.
 pub mod traits;
 
@@ -123,6 +126,7 @@ pub use file::FileSink;
 #[cfg(any(feature = "wav", feature = "flac", feature = "aiff"))]
 pub use file::{FileStream, open};
 pub use format::AudioFormat;
+pub use stop::StopHandle;
 pub use traits::{AudioSink, AudioStream};
 
 #[cfg(feature = "resampling")]
@@ -141,6 +145,8 @@ pub use sources::FlacFileStream;
 pub use sources::WavFileStream;
 
 #[cfg(feature = "device")]
+pub use device::DeviceControl;
+#[cfg(feature = "device")]
 pub use devices::{AudioDevice, DeviceFormat, DeviceOptions};
 #[cfg(feature = "device")]
 pub use sinks::DevicePlayback;
@@ -148,7 +154,7 @@ pub use sinks::DevicePlayback;
 pub use sources::DeviceCapture;
 
 #[cfg(feature = "async")]
-pub use interop::AsyncAudioStream;
+pub use interop::{AsyncAudioSink, AsyncAudioStream, AudioChunk};
 #[cfg(feature = "rodio")]
 pub use interop::{RodioErrors, RodioSource};
 
@@ -158,7 +164,8 @@ pub use interop::{RodioErrors, RodioSource};
     feature = "wav",
     feature = "flac",
     feature = "device",
-    feature = "resampling"
+    feature = "resampling",
+    feature = "async"
 ))]
 #[doc = include_str!("../README.md")]
 struct Readme;

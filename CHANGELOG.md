@@ -10,6 +10,10 @@ All notable changes to this project will be documented in this file.
 - `pipeline::run_finalized` — drives the pipeline and then consumes and finalizes the sink, so finalization can no longer be forgotten
 - Integration test suite covering WAV/FLAC pipelines, partial final chunks, and FLAC seek/reset
 
+- `AsyncAudioSink` writes without blocking async code
+- `DeviceControl` pauses, resumes and watches a device that something else owns; `wait_while_paused` makes calls wait for a paused device
+- `StopHandle`, and `stop_handle` on `AudioStream` and `AudioSink`, stop a waiting call from another thread
+- `StreamingError::Stopped`, `Closed` and `WorkerPanicked`
 - `open` and `FileStream` read any enabled file type; `FileSink` writes WAV or FLAC by extension
 - `AudioStream` has `process`, `take`, `resample`, `save`, `play`, `play_on`, `write_to`, `read_to_end`, `for_each_chunk` and `buffer`
 - `AudioFormat`, and `DevicePlayback::format`
@@ -24,6 +28,7 @@ All notable changes to this project will be documented in this file.
 - `StreamingError::Device`, `DeviceStalled` and `DevicePaused` (`device` feature)
 
 ### Changed
+- Breaking: `AsyncAudioStream` reads on its own thread and yields `AudioChunk`s. It blocked the thread that polled it and yielded frame counts. `new` returns a `Result`, its type parameter is the sample type, and `buffer` is gone
 - Breaking: an `AudioStream` implements `format`, its sample rate and channel count
 - Breaking: `StreamingError` is `#[non_exhaustive]`, and device errors are `Device` instead of `Parameter`
 - `WavFileSink::create_typed` with `U8` writes 8-bit samples instead of 16-bit

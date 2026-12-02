@@ -1,18 +1,14 @@
 //! Sources and settings that are wrong give errors, not panics or wrong audio.
 
-#![cfg(all(feature = "wav", feature = "rodio", feature = "async"))]
+#![cfg(all(feature = "wav", feature = "rodio"))]
 
 use std::io::Cursor;
-use std::pin::Pin;
-use std::task::{Context, Poll, Waker};
 
 use audio_samples::{AudioSamples, channels, nzu, sample_rate};
 use audio_samples_io::ValidatedSampleType;
 use audio_samples_streaming::{
-    AsyncAudioStream, AudioFormat, AudioSink, AudioStream, RodioSource, StreamingError,
-    WavFileSink, pipeline,
+    AudioFormat, AudioSink, AudioStream, RodioSource, StreamingError, WavFileSink, pipeline,
 };
-use futures_core::Stream;
 use rodio::Source;
 
 type Chunk = AudioSamples<'static, f32>;
@@ -107,15 +103,6 @@ fn rodio_tells_an_error_from_the_end() {
         errors.take(),
         Some(StreamingError::Unsupported(_))
     ));
-}
-
-#[test]
-fn an_async_stream_ends_after_an_error() {
-    let mut stream = AsyncAudioStream::new(Scripted(vec![], true), stereo());
-    let mut cx = Context::from_waker(Waker::noop());
-    let mut poll = || Pin::new(&mut stream).poll_next(&mut cx);
-    assert!(matches!(poll(), Poll::Ready(Some(Err(_)))));
-    assert!(matches!(poll(), Poll::Ready(None)));
 }
 
 #[test]

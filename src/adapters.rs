@@ -8,6 +8,7 @@ use audio_samples::AudioSamples;
 use crate::error::{StreamingError, StreamingResult};
 use crate::format::AudioFormat;
 use crate::pipeline::{check_frames, truncate_chunk};
+use crate::stop::StopHandle;
 use crate::traits::AudioStream;
 
 /// A source whose chunks are changed by a function. Made by [`AudioStream::process`].
@@ -30,6 +31,10 @@ where
 {
     type Sample = S::Sample;
     type Error = StreamingError;
+
+    fn stop_handle(&self) -> Option<StopHandle> {
+        self.inner.stop_handle()
+    }
 
     fn format(&self) -> AudioFormat {
         self.inner.format()
@@ -76,6 +81,10 @@ where
 {
     type Sample = S::Sample;
     type Error = StreamingError;
+
+    fn stop_handle(&self) -> Option<StopHandle> {
+        self.inner.stop_handle()
+    }
 
     fn format(&self) -> AudioFormat {
         self.inner.format()

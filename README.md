@@ -132,6 +132,26 @@ fn main() -> StreamingResult<()> {
 }
 ```
 
+### Use async code
+
+```rust,no_run
+use audio_samples::nzu;
+use audio_samples_streaming::{
+    AsyncAudioSink, AsyncAudioStream, AudioStream, FileSink, StreamingResult, open,
+};
+use futures_util::StreamExt;
+
+async fn copy() -> StreamingResult<()> {
+    let source = open("input.wav")?;
+    let mut sink = AsyncAudioSink::new(FileSink::create("output.wav", source.format())?)?;
+    let mut stream = AsyncAudioStream::with_chunk(source, nzu!(4096))?;
+    while let Some(chunk) = stream.next().await {
+        sink.write_chunk(chunk?).await?;
+    }
+    sink.finalize().await
+}
+```
+
 ### Choose a device
 
 ```rust,no_run
@@ -166,6 +186,7 @@ fn main() -> StreamingResult<()> {
 | `DevicePlayback`   | Plays to an output device (`f32`)        | `device`     |
 | `RodioSource`      | Gives a source (`f32`) to rodio          | `rodio`      |
 | `AsyncAudioStream` | Makes a source a `futures_core::Stream`  | `async`      |
+| `AsyncAudioSink`   | Makes a sink a `futures_sink::Sink`      | `async`      |
 
 The types for one file format also read and write any `Read + Seek` or `Write + Seek`
 value. Any type that implements `AudioStream` gets `resample`, `process`, `take`, `save`,
@@ -187,7 +208,9 @@ value. Any type that implements `AudioStream` gets `resample`, `process`, `take`
   on every channel. Any integer or float PCM sample type works. `DeviceOptions` asks for a
   sample rate and channel count; `play` asks for the source's.
 - **Pausing.** `pause` and `resume` stop and start the device. Some drivers cannot
-  pause and return an error. A paused device returns `DevicePaused` instead of waiting.
+  pause and return an error. A paused device returns `DevicePaused` instead of waiting,
+  unless `wait_while_paused` is on. `control()` gives a handle that works while something
+  else owns the device.
 - **Priority.** On Linux the callback asks for real-time priority and carries on
   without it if the system refuses.
 
@@ -203,13 +226,15 @@ value. Any type that implements `AudioStream` gets `resample`, `process`, `take`
 | `aiff`   | `AiffFileStream`                              |
 | `device` | `DeviceCapture`, `DevicePlayback`, `AudioDevice`, through cpal |
 | `rodio`  | `RodioSource`                                 |
-| `async`  | `AsyncAudioStream`                            |
+| `async`  | `AsyncAudioStream`, `AsyncAudioSink`          |
 
 rodio cannot report errors. Keep the value of `RodioSource::errors` to see whether a
 sound ended because of one.
 
-`AsyncAudioStream` reads on the thread that polls it, so a slow source blocks that
-thread.
+Each `AsyncAudioStream` and `AsyncAudioSink` does its work on its own thread, so it
+never blocks async code, and it works on any async runtime. Use chunks of 1024 frames or
+more: passing a chunk between threads has a cost. Call `finalize` on a sink when done;
+dropping it throws away the audio not yet written.
 
 ---
 
@@ -236,7 +261,7 @@ cargo run --example file_to_file --features wav -- input.wav output.wav
 | `device_capture`     | `device,wav`   | Records to a WAV file            |
 | `device_passthrough` | `device`       | Plays the microphone live        |
 | `rodio_source`       | `rodio,wav`    | Plays a WAV file through rodio   |
-| `async_stream`       | `async,wav`    | Reads a WAV file as a `Stream`   |
+| `async_stream`       | `async,wav`    | Copies a file with async code    |
 
 ---
 

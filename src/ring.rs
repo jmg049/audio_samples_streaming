@@ -19,7 +19,7 @@ pub(crate) fn push_all(
     while !samples.is_empty() {
         let n = whole_frames(producer.slots().min(samples.len()), channels);
         if n == 0 {
-            link.wait(progress)?;
+            link.wait(&mut progress)?;
             continue;
         }
         let (now, rest) = samples.split_at(n);
@@ -50,7 +50,7 @@ pub(crate) fn pop_all(
     while done < out.len() {
         let n = whole_frames(consumer.slots().min(out.len() - done), channels);
         if n == 0 {
-            link.wait(progress)?;
+            link.wait(&mut progress)?;
             continue;
         }
         if let Ok(chunk) = consumer.read_chunk(n) {
@@ -71,7 +71,7 @@ pub(crate) fn drain(producer: &Producer<f32>, link: &Link) -> Result<(), Streami
     let mut progress = Instant::now();
     let mut free = producer.slots();
     while free < producer.buffer().capacity() {
-        link.wait(progress)?;
+        link.wait(&mut progress)?;
         let now = producer.slots();
         if now != free {
             free = now;
@@ -180,5 +180,44 @@ mod tests {
         assert!(stalled(pop_all(&mut consumer, &link, 1, &mut [0.0; 4])));
         assert!(stalled(push_all(&mut producer, &link, 1, &ramp(100))));
         assert!(stalled(drain(&producer, &link)));
+    }
+
+    #[test]
+    fn a_stop_ends_a_wait() {
+        let (_producer, mut consumer) = rtrb::RingBuffer::new(8);
+        let link = Arc::new(Link::new());
+        let stopper = Arc::clone(&link);
+        let thread = thread::spawn(move || {
+            thread::sleep(std::time::Duration::from_millis(20));
+            stopper.stop.stop();
+        });
+        let result = pop_all(&mut consumer, &link, 1, &mut [0.0; 4]);
+        assert!(matches!(result, Err(StreamingError::Stopped)));
+        thread.join().unwrap();
+    }
+
+    #[test]
+    fn a_pause_is_an_error_or_a_wait() {
+        let (mut producer, mut consumer) = rtrb::RingBuffer::new(8);
+        let link = Arc::new(Link::with_stall(std::time::Duration::from_millis(30)));
+        link.set_paused(true);
+        let result = pop_all(&mut consumer, &link, 1, &mut [0.0; 4]);
+        assert!(matches!(result, Err(StreamingError::DevicePaused)));
+
+        // Longer than the stall limit, and no audio is lost.
+        link.set_wait_while_paused(true);
+        let device = Arc::clone(&link);
+        let thread = thread::spawn(move || {
+            thread::sleep(std::time::Duration::from_millis(120));
+            device.set_paused(false);
+            for x in ramp(4) {
+                producer.push(x).unwrap();
+            }
+            device.notify();
+        });
+        let mut out = [9.0; 4];
+        pop_all(&mut consumer, &link, 1, &mut out).unwrap();
+        thread.join().unwrap();
+        assert_eq!(out.as_slice(), ramp(4));
     }
 }

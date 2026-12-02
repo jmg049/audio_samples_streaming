@@ -9,11 +9,12 @@ use cpal::traits::{DeviceTrait, HostTrait};
 use cpal::{FromSample, Sample};
 use non_empty_slice::NonEmptySlice;
 
-use crate::device::{Link, for_format, open, try_set_rt_priority};
+use crate::device::{DeviceControl, Link, for_format, open, try_set_rt_priority};
 use crate::devices::{AudioDevice, DeviceOptions, choose};
 use crate::error::StreamingError;
 use crate::format::AudioFormat;
 use crate::ring::pop_all;
+use crate::stop::StopHandle;
 use crate::traits::AudioStream;
 
 /// An [`AudioStream`] that captures audio from an input device (microphone, line-in).
@@ -26,7 +27,7 @@ use crate::traits::AudioStream;
 /// invocation. This silently fails without `CAP_SYS_NICE` or rtkit — configure
 /// `/etc/security/limits.d/audio.conf` (`@audio - rtprio 95`) for production use.
 pub struct DeviceCapture {
-    stream: cpal::Stream,
+    control: DeviceControl,
     consumer: rtrb::Consumer<f32>,
     channels: u16,
     sample_rate: u32,
@@ -86,7 +87,7 @@ impl DeviceCapture {
             })?;
         link.active.store(true, Ordering::Release);
         Ok(Self {
-            stream,
+            control: DeviceControl::new(stream, Arc::clone(&link)),
             consumer,
             format: AudioFormat::new(supported.sample_rate(), u32::from(supported.channels()))?,
             channels: supported.channels(),
@@ -94,6 +95,11 @@ impl DeviceCapture {
             scratch: Vec::new(),
             link,
         })
+    }
+
+    /// Pauses, resumes and watches this device after something else owns it.
+    pub fn control(&self) -> DeviceControl {
+        self.control.clone()
     }
 
     /// Sample rate reported by the device. Use this to allocate `AudioSamples` buffers.
@@ -111,14 +117,14 @@ impl DeviceCapture {
     /// An overflow means the ring buffer was full when the callback fired and samples
     /// were dropped. Ask for a longer period or reduce processing load to eliminate xruns.
     pub fn xruns(&self) -> u32 {
-        self.link.xruns.load(Ordering::Relaxed)
+        self.control.xruns()
     }
 
     /// Take the last error the device reported that did not end the stream.
     ///
     /// A lost device is also returned by every later read, write and flush.
     pub fn take_error(&self) -> Option<StreamingError> {
-        self.link.take_error().map(StreamingError::Device)
+        self.control.take_error()
     }
 
     /// Pause capture.
@@ -127,18 +133,28 @@ impl DeviceCapture {
     /// with [`resume`](Self::resume). Frames captured before pausing remain in the ring
     /// buffer and will be returned by the next `fill_chunk` call.
     pub fn pause(&self) -> Result<(), StreamingError> {
-        self.link.pause(&self.stream)
+        self.control.pause()
     }
 
     /// Resume capture after [`pause`](Self::pause).
     pub fn resume(&self) -> Result<(), StreamingError> {
-        self.link.resume(&self.stream)
+        self.control.resume()
+    }
+}
+
+impl Drop for DeviceCapture {
+    fn drop(&mut self) {
+        self.control.close();
     }
 }
 
 impl AudioStream for DeviceCapture {
     type Sample = f32;
     type Error = StreamingError;
+
+    fn stop_handle(&self) -> Option<StopHandle> {
+        Some(self.link.stop.clone())
+    }
 
     fn format(&self) -> AudioFormat {
         self.format
@@ -157,8 +173,8 @@ impl AudioStream for DeviceCapture {
         self.link.check()?;
         let frames = buffer.samples_per_channel().get();
         let channels = usize::from(self.channels);
-        if self.link.is_paused() && self.consumer.slots() < frames * channels {
-            return Err(StreamingError::DevicePaused);
+        if self.consumer.slots() < frames * channels {
+            self.link.check_paused()?;
         }
 
         if channels == 1 {

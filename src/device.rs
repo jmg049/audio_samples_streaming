@@ -8,6 +8,7 @@ use cpal::traits::StreamTrait;
 use cpal::{ErrorKind, SupportedBufferSize, SupportedStreamConfig};
 
 use crate::error::StreamingError;
+use crate::stop::StopHandle;
 
 /// The longest callback period that can be requested.
 const MAX_LATENCY: Duration = Duration::from_secs(1);
@@ -24,6 +25,8 @@ pub(crate) struct Link {
     mutex: Mutex<()>,
     stall: Duration,
     paused: AtomicBool,
+    wait_while_paused: AtomicBool,
+    pub(crate) stop: StopHandle,
     failed: AtomicBool,
     error: Mutex<Option<cpal::Error>>,
     /// Whether a shortage in the callback is an xrun.
@@ -44,6 +47,8 @@ impl Link {
             mutex: Mutex::new(()),
             stall,
             paused: AtomicBool::new(false),
+            wait_while_paused: AtomicBool::new(false),
+            stop: StopHandle::new(),
             failed: AtomicBool::new(false),
             error: Mutex::new(None),
             active: AtomicBool::new(false),
@@ -61,11 +66,12 @@ impl Link {
     /// Wait briefly for the callback. `progress` is when audio last moved.
     ///
     /// # Errors
-    /// The device failed, is paused, or has moved nothing for too long.
-    pub(crate) fn wait(&self, progress: Instant) -> Result<(), StreamingError> {
+    /// The device failed, was stopped, is paused, or has moved nothing for too long.
+    pub(crate) fn wait(&self, progress: &mut Instant) -> Result<(), StreamingError> {
         self.check()?;
         if self.is_paused() {
-            return Err(StreamingError::DevicePaused);
+            self.check_paused()?;
+            *progress = Instant::now();
         }
         if progress.elapsed() > self.stall {
             return Err(match self.take_error() {
@@ -73,14 +79,49 @@ impl Link {
                 None => StreamingError::DeviceStalled(self.stall),
             });
         }
-        // The timeout covers a notification sent just before the wait begins.
-        let guard = self.mutex.lock().unwrap_or_else(|e| e.into_inner());
-        let _ = self.condvar.wait_timeout(guard, Duration::from_micros(500));
+        self.nap(Duration::from_micros(500));
         Ok(())
     }
 
-    /// An error if the device is lost.
+    /// Wait for a callback or for `time`.
+    fn nap(&self, time: Duration) {
+        // The timeout covers a notification sent just before the wait begins.
+        let guard = self.mutex.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = self.condvar.wait_timeout(guard, time);
+    }
+
+    /// Wait for all of `time`, unless the device fails or is stopped.
+    pub(crate) fn sleep(&self, time: Duration) -> Result<(), StreamingError> {
+        let start = Instant::now();
+        while let Some(left) = time.checked_sub(start.elapsed()).filter(|t| !t.is_zero()) {
+            self.check()?;
+            self.nap(left.min(Duration::from_millis(5)));
+        }
+        Ok(())
+    }
+
+    /// An error if the device is paused and calls must not wait for it.
+    pub(crate) fn check_paused(&self) -> Result<(), StreamingError> {
+        if self.is_paused() && !self.wait_while_paused.load(Ordering::Acquire) {
+            return Err(StreamingError::DevicePaused);
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_paused(&self, paused: bool) {
+        self.paused.store(paused, Ordering::Release);
+    }
+
+    pub(crate) fn set_wait_while_paused(&self, wait: bool) {
+        self.wait_while_paused.store(wait, Ordering::Release);
+    }
+
+    /// An error if the device is lost or was stopped.
     pub(crate) fn check(&self) -> Result<(), StreamingError> {
+        if self.stop.is_stopped() {
+            return Err(StreamingError::Stopped);
+        }
         if !self.failed.load(Ordering::Acquire) {
             return Ok(());
         }
@@ -139,17 +180,77 @@ impl Link {
     pub(crate) fn is_paused(&self) -> bool {
         self.paused.load(Ordering::Acquire)
     }
+}
 
-    pub(crate) fn pause(&self, stream: &cpal::Stream) -> Result<(), StreamingError> {
-        stream.pause()?;
-        self.paused.store(true, Ordering::Release);
+/// Pauses, resumes and watches a device, from any thread.
+///
+/// It stays usable while an async adapter or a pipeline owns the device, and does not keep the
+/// device open.
+#[derive(Clone)]
+pub struct DeviceControl {
+    /// Taken out when the device is dropped, so that a control never closes it.
+    stream: Arc<Mutex<Option<cpal::Stream>>>,
+    link: Arc<Link>,
+}
+
+impl DeviceControl {
+    pub(crate) fn new(stream: cpal::Stream, link: Arc<Link>) -> Self {
+        Self {
+            stream: Arc::new(Mutex::new(Some(stream))),
+            link,
+        }
+    }
+
+    /// Close the device.
+    pub(crate) fn close(&self) {
+        let stream = self.stream.lock().unwrap_or_else(|e| e.into_inner()).take();
+        drop(stream);
+    }
+
+    fn with_stream(
+        &self,
+        paused: bool,
+        call: impl FnOnce(&cpal::Stream) -> Result<(), cpal::Error>,
+    ) -> Result<(), StreamingError> {
+        let guard = self.stream.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(stream) = guard.as_ref() else {
+            return Err(cpal::Error::new(ErrorKind::DeviceNotAvailable).into());
+        };
+        call(stream)?;
+        self.link.paused.store(paused, Ordering::Release);
         Ok(())
     }
 
-    pub(crate) fn resume(&self, stream: &cpal::Stream) -> Result<(), StreamingError> {
-        stream.play()?;
-        self.paused.store(false, Ordering::Release);
-        Ok(())
+    /// Pause the device.
+    ///
+    /// # Errors
+    /// The device is closed, or its driver cannot pause.
+    pub fn pause(&self) -> Result<(), StreamingError> {
+        self.with_stream(true, StreamTrait::pause)
+    }
+
+    /// Resume the device after [`pause`](Self::pause).
+    ///
+    /// # Errors
+    /// The device is closed, or its driver cannot resume.
+    pub fn resume(&self) -> Result<(), StreamingError> {
+        self.with_stream(false, StreamTrait::play)
+    }
+
+    /// The number of dropouts so far.
+    pub fn xruns(&self) -> u32 {
+        self.link.xruns.load(Ordering::Relaxed)
+    }
+
+    /// Take the last error the device reported that did not end the stream.
+    pub fn take_error(&self) -> Option<StreamingError> {
+        self.link.take_error().map(StreamingError::Device)
+    }
+
+    /// Whether a read, write or flush waits for a paused device. It is an error otherwise, which
+    /// is the default.
+    pub fn wait_while_paused(&self, wait: bool) {
+        self.link.set_wait_while_paused(wait);
     }
 }
 
@@ -280,7 +381,7 @@ mod tests {
         link.report(cpal::Error::new(ErrorKind::BackendError));
         for _ in 0..2 {
             assert!(matches!(
-                link.wait(Instant::now()),
+                link.wait(&mut Instant::now()),
                 Err(StreamingError::Device(e)) if e.kind() == ErrorKind::DeviceNotAvailable
             ));
         }

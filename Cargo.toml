@@ -103,9 +103,3 @@ panic         = "abort"
 [profile.bench]
 inherits = "release"
 debug    = true
-
-# Local development only — do not commit: tests need the unreleased
-# audio_samples_io WAV streaming-writer fix.
-[patch.crates-io]
-audio_samples_io = { path = "../audio_samples_io" }
-audio_samples = { path = "../audio_samples" }

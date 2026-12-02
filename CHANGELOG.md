@@ -12,7 +12,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 - `FlacFileStream` decodes incrementally via `StreamedFlacFile` (memory bounded by one FLAC block) instead of fully decoding the file at construction; its type now carries the reader generic, matching `WavFileStream`
-- Updated to `audio_samples_io` 0.3 and `audio_samples` 1.0.11
+- Requires `audio_samples` 3.0 and `audio_samples_io` 0.4. The file sources' `fill_chunk` returns an error for a buffer whose channel count or sample rate differs from the file's
 
 ### Fixed
 - Device I/O: `DevicePlayback::write_chunk` and `DeviceCapture::fill_chunk` waited forever for a chunk larger than the ring buffer

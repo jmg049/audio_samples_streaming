@@ -111,8 +111,7 @@ fn main() -> StreamingResult<()> {
 ### Record from a microphone
 
 Enable the `device` and `wav` features. A device chooses its own sample rate and
-channel count, so ask it before making the buffer. A one-channel device needs a
-mono buffer.
+channel count, so ask it before making the buffer.
 
 ```rust,no_run
 use audio_samples::{AudioSamples, nzu};
@@ -125,12 +124,8 @@ fn main() -> StreamingResult<()> {
     let mut sink = WavFileSink::<_, f32>::create("recording.wav", source.channels(), source.sample_rate())?;
 
     let rate = NonZeroU32::new(source.sample_rate()).expect("a device has a sample rate");
-    let mut buffer = match NonZeroU32::new(u32::from(source.channels())) {
-        Some(channels) if channels.get() > 1 => {
-            AudioSamples::<f32>::zeros_multi_channel(channels, nzu!(1024), rate)
-        }
-        _ => AudioSamples::<f32>::zeros_mono(nzu!(1024), rate),
-    };
+    let channels = NonZeroU32::new(u32::from(source.channels())).expect("a device has channels");
+    let mut buffer = AudioSamples::<f32>::zeros_multi_channel(channels, nzu!(1024), rate);
 
     // About ten seconds. A device never reports the end.
     for _ in 0..(10 * source.sample_rate() / 1024) {
@@ -168,12 +163,14 @@ type that implements `AudioStream` or `AudioSink` works with the rest of the cra
   want between device callbacks. Shorter times lower the delay and leave less time
   to process each chunk.
 - **Dropouts.** `xruns()` counts the times a capture buffer overflowed or a playback
-  buffer ran short. Playback also counts the silence at the start and end.
+  buffer ran short. Silence before the first chunk and after a flush is not counted.
+- **Errors.** A lost device is an error from every later call, and so is one that moves
+  no audio for five seconds. `take_error` returns an error the device recovered from.
 - **Format.** Playback does not resample. A chunk with a different sample rate is an
-  error, as is one with a different channel count, unless it is mono, which plays on
-  every channel. Devices that use `f32`, `i16` or `u8` samples are supported.
+  error, as is one with a different channel count, unless it has one channel, which plays
+  on every channel. Devices that use `f32`, `i16` or `u8` samples are supported.
 - **Pausing.** `pause` and `resume` stop and start the device. Some drivers cannot
-  pause and return an error.
+  pause and return an error. A paused device returns `DevicePaused` instead of waiting.
 - **Priority.** On Linux the callback asks for real-time priority and carries on
   without it if the system refuses.
 
@@ -189,6 +186,9 @@ type that implements `AudioStream` or `AudioSink` works with the rest of the cra
 | `device` | `DeviceCapture`, `DevicePlayback`, through cpal |
 | `rodio`  | `RodioSource`                                 |
 | `async`  | `AsyncAudioStream`                            |
+
+rodio cannot report errors. Keep the value of `RodioSource::errors` to see whether a
+sound ended because of one.
 
 `AsyncAudioStream` reads on the thread that polls it, so a slow source blocks that
 thread.

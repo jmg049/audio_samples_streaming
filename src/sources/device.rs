@@ -1,16 +1,16 @@
 use std::num::NonZeroU32;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Once};
 use std::time::Duration;
 
 use audio_samples::AudioSamples;
 use audio_samples::simd_conversions;
-use cpal::SampleFormat;
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::traits::{DeviceTrait, HostTrait};
+use cpal::{FromSample, Sample, SampleFormat};
 use non_empty_slice::NonEmptySlice;
 
+use crate::device::{Link, default_config, open, try_set_rt_priority};
 use crate::error::StreamingError;
-use crate::notify::AudioNotifier;
 use crate::ring::pop_all;
 use crate::traits::AudioStream;
 
@@ -29,8 +29,7 @@ pub struct DeviceCapture {
     channels: u16,
     sample_rate: u32,
     scratch: Vec<f32>,
-    notifier: Arc<AudioNotifier>,
-    xruns: Arc<AtomicU32>,
+    link: Arc<Link>,
 }
 
 impl DeviceCapture {
@@ -43,6 +42,10 @@ impl DeviceCapture {
     ///
     /// The actual period is rounded to the nearest integer frame count at the device's
     /// sample rate. The ring buffer is sized to 8× the period.
+    ///
+    /// # Errors
+    /// There is no default device, it cannot be opened, or `target_latency` is shorter than a
+    /// frame or longer than a second.
     pub fn from_default_input(target_latency: Option<Duration>) -> Result<Self, StreamingError> {
         let host = cpal::default_host();
         let device = host
@@ -56,72 +59,28 @@ impl DeviceCapture {
         device: &cpal::Device,
         target_latency: Option<Duration>,
     ) -> Result<Self, StreamingError> {
-        let supported = device
-            .default_input_config()
-            .map_err(|e| StreamingError::Parameter(e.to_string()))?;
-
-        let channels = supported.channels();
-        let sample_rate = supported.sample_rate();
-        let period_frames: Option<u32> =
-            target_latency.map(|d| (d.as_secs_f64() * sample_rate as f64).round() as u32);
-        let ring_capacity = 8 * period_frames.unwrap_or(1024) as usize * channels as usize;
-        let (producer, consumer) = rtrb::RingBuffer::new(ring_capacity);
-
-        let config = cpal::StreamConfig {
-            channels,
-            sample_rate: supported.sample_rate(),
-            buffer_size: match period_frames {
-                Some(n) => cpal::BufferSize::Fixed(n),
-                None => cpal::BufferSize::Default,
-            },
-        };
-
-        let notifier = Arc::new(AudioNotifier::new());
-        let xruns = Arc::new(AtomicU32::new(0));
-
-        let stream = match supported.sample_format() {
-            SampleFormat::F32 => build_f32_input(
-                device,
-                &config,
-                producer,
-                Arc::clone(&notifier),
-                Arc::clone(&xruns),
-            )?,
-            SampleFormat::I16 => build_i16_input(
-                device,
-                &config,
-                producer,
-                Arc::clone(&notifier),
-                Arc::clone(&xruns),
-            )?,
-            SampleFormat::U8 => build_u8_input(
-                device,
-                &config,
-                producer,
-                Arc::clone(&notifier),
-                Arc::clone(&xruns),
-            )?,
-            fmt => {
-                return Err(StreamingError::Unsupported(format!(
+        let supported = default_config(device, true)?;
+        let format = supported.sample_format();
+        let (stream, consumer, link) = open(
+            &supported,
+            target_latency,
+            |config, capacity, link| match format {
+                SampleFormat::F32 => build_input::<f32>(device, config, capacity, link),
+                SampleFormat::I16 => build_input::<i16>(device, config, capacity, link),
+                SampleFormat::U8 => build_input::<u8>(device, config, capacity, link),
+                fmt => Err(StreamingError::Unsupported(format!(
                     "sample format {fmt:?}"
-                )));
-            }
-        };
-
-        stream
-            .play()
-            .map_err(|e| StreamingError::Parameter(e.to_string()))?;
-
-        let scratch_cap = period_frames.unwrap_or(1024) as usize * channels as usize;
-        let scratch = Vec::with_capacity(scratch_cap);
+                ))),
+            },
+        )?;
+        link.active.store(true, Ordering::Release);
         Ok(Self {
             stream,
             consumer,
-            channels,
-            sample_rate,
-            scratch,
-            notifier,
-            xruns,
+            channels: supported.channels(),
+            sample_rate: supported.sample_rate(),
+            scratch: Vec::new(),
+            link,
         })
     }
 
@@ -138,9 +97,16 @@ impl DeviceCapture {
     /// Number of capture overflows since the stream was opened.
     ///
     /// An overflow means the ring buffer was full when the callback fired and samples
-    /// were dropped. Increase `period_frames` or reduce processing load to eliminate xruns.
+    /// were dropped. Ask for a longer period or reduce processing load to eliminate xruns.
     pub fn xruns(&self) -> u32 {
-        self.xruns.load(Ordering::Relaxed)
+        self.link.xruns.load(Ordering::Relaxed)
+    }
+
+    /// Take the last error the device reported that did not end the stream.
+    ///
+    /// A lost device is also returned by every later read, write and flush.
+    pub fn take_error(&self) -> Option<StreamingError> {
+        self.link.take_error().map(StreamingError::Device)
     }
 
     /// Pause capture.
@@ -149,16 +115,12 @@ impl DeviceCapture {
     /// with [`resume`](Self::resume). Frames captured before pausing remain in the ring
     /// buffer and will be returned by the next `fill_chunk` call.
     pub fn pause(&self) -> Result<(), StreamingError> {
-        self.stream
-            .pause()
-            .map_err(|e| StreamingError::Parameter(e.to_string()))
+        self.link.pause(&self.stream)
     }
 
     /// Resume capture after [`pause`](Self::pause).
     pub fn resume(&self) -> Result<(), StreamingError> {
-        self.stream
-            .play()
-            .map_err(|e| StreamingError::Parameter(e.to_string()))
+        self.link.resume(&self.stream)
     }
 }
 
@@ -166,153 +128,111 @@ impl AudioStream for DeviceCapture {
     type Sample = f32;
     type Error = StreamingError;
 
+    /// Fills the whole buffer, waiting for the device as needed.
+    ///
+    /// # Errors
+    /// The buffer's sample rate or channel count differs from the device's, the device is lost or
+    /// stops delivering audio, or it is paused before enough audio has arrived.
     fn fill_chunk(
         &mut self,
         buffer: &mut AudioSamples<'static, f32>,
     ) -> Result<Option<usize>, StreamingError> {
+        check_format(buffer, self.channels, self.sample_rate)?;
+        self.link.check()?;
         let frames = buffer.samples_per_channel().get();
-        let channels = self.channels as usize;
-        let samples_needed = frames * channels;
-
-        if channels == 1 {
-            let mono = buffer
-                .as_mono_mut()
-                .ok_or_else(|| StreamingError::Parameter("expected mono buffer".into()))?
-                .as_slice_mut();
-            pop_all(&mut self.consumer, &self.notifier, channels, mono);
-        } else {
-            let multi = buffer
-                .as_multi_channel_mut()
-                .ok_or_else(|| StreamingError::Parameter("expected multi-channel buffer".into()))?;
-            let flat = multi
-                .as_slice_mut()
-                .ok_or_else(|| StreamingError::Parameter("buffer not contiguous".into()))?;
-
-            self.scratch.resize(samples_needed, 0.0);
-            pop_all(
-                &mut self.consumer,
-                &self.notifier,
-                channels,
-                &mut self.scratch,
-            );
-
-            // SAFETY: samples_needed > 0 (frames * channels, both non-zero).
-            let flat_nes = unsafe { NonEmptySlice::new_unchecked_mut(flat) };
-            let channels_nz = unsafe { NonZeroU32::new_unchecked(self.channels as u32) };
-            let interleaved_nes = unsafe { NonEmptySlice::new_unchecked(&self.scratch[..]) };
-            simd_conversions::deinterleave_multi(interleaved_nes, flat_nes, channels_nz)
-                .map_err(StreamingError::AudioSamples)?;
+        let channels = usize::from(self.channels);
+        if self.link.is_paused() && self.consumer.slots() < frames * channels {
+            return Err(StreamingError::DevicePaused);
         }
 
+        if channels == 1 {
+            let out = if buffer.as_mono().is_some() {
+                buffer.as_mono_mut().map(|m| m.as_slice_mut())
+            } else {
+                buffer.as_multi_channel_mut().and_then(|m| m.as_slice_mut())
+            };
+            let out = out.ok_or_else(not_contiguous)?;
+            pop_all(&mut self.consumer, &self.link, channels, out)?;
+        } else {
+            self.scratch.resize(frames * channels, 0.0);
+            pop_all(&mut self.consumer, &self.link, channels, &mut self.scratch)?;
+            let flat = buffer
+                .as_multi_channel_mut()
+                .and_then(|m| m.as_slice_mut())
+                .ok_or_else(not_contiguous)?;
+            if let (Some(from), Some(to), Some(count)) = (
+                NonEmptySlice::new(&self.scratch),
+                NonEmptySlice::new_mut(flat),
+                NonZeroU32::new(u32::from(self.channels)),
+            ) {
+                simd_conversions::deinterleave_multi(from, to, count)?;
+            }
+        }
         Ok(Some(frames))
     }
 }
 
-/// Attempt to elevate the calling thread to `SCHED_FIFO` priority on Linux.
-/// Silently no-ops if the process lacks `CAP_SYS_NICE` or rtkit access.
-#[cfg(target_os = "linux")]
-fn try_set_rt_priority(once: &Once) {
-    once.call_once(|| unsafe {
-        let param = libc::sched_param { sched_priority: 80 };
-        libc::pthread_setschedparam(libc::pthread_self(), libc::SCHED_FIFO, &param);
-    });
+fn not_contiguous() -> StreamingError {
+    StreamingError::Parameter("buffer not contiguous".into())
 }
 
-#[cfg(not(target_os = "linux"))]
-fn try_set_rt_priority(_once: &Once) {}
-
-fn build_f32_input(
-    device: &cpal::Device,
-    config: &cpal::StreamConfig,
-    mut producer: rtrb::Producer<f32>,
-    notifier: Arc<AudioNotifier>,
-    xruns: Arc<AtomicU32>,
-) -> Result<cpal::Stream, StreamingError> {
-    let rt_once = Arc::new(Once::new());
-    device
-        .build_input_stream(
-            *config,
-            move |data: &[f32], _| {
-                try_set_rt_priority(&rt_once);
-                let available = producer.slots();
-                if available < data.len() {
-                    xruns.fetch_add(1, Ordering::Relaxed);
-                }
-                let n = available.min(data.len());
-                if n > 0 {
-                    producer
-                        .write_chunk_uninit(n)
-                        .expect("slots checked above")
-                        .fill_from_iter(data[..n].iter().copied());
-                }
-                notifier.notify();
-            },
-            |e| eprintln!("capture error: {e}"),
-            None,
-        )
-        .map_err(|e| StreamingError::Parameter(e.to_string()))
+/// The buffer must have the device's sample rate and channel count.
+fn check_format(
+    buffer: &AudioSamples<'_, f32>,
+    channels: u16,
+    sample_rate: u32,
+) -> Result<(), StreamingError> {
+    let (rate, count) = (buffer.sample_rate().get(), buffer.num_channels().get());
+    if rate != sample_rate || count != u32::from(channels) {
+        return Err(StreamingError::FormatMismatch(format!(
+            "buffer is {rate} Hz with {count} channels, device is {sample_rate} Hz with {channels}"
+        )));
+    }
+    Ok(())
 }
 
-fn build_i16_input(
+fn build_input<T>(
     device: &cpal::Device,
-    config: &cpal::StreamConfig,
-    mut producer: rtrb::Producer<f32>,
-    notifier: Arc<AudioNotifier>,
-    xruns: Arc<AtomicU32>,
-) -> Result<cpal::Stream, StreamingError> {
-    use cpal::Sample;
-    let rt_once = Arc::new(Once::new());
-    device
-        .build_input_stream(
-            *config,
-            move |data: &[i16], _| {
-                try_set_rt_priority(&rt_once);
-                let n = producer.slots().min(data.len());
-                if n < data.len() {
-                    xruns.fetch_add(1, Ordering::Relaxed);
-                }
-                if n > 0 {
-                    producer
-                        .write_chunk_uninit(n)
-                        .expect("slots checked above")
-                        .fill_from_iter(data[..n].iter().map(|&s| s.to_float_sample()));
-                    notifier.notify();
-                }
-            },
-            |e| eprintln!("capture error: {e}"),
-            None,
-        )
-        .map_err(|e| StreamingError::Parameter(e.to_string()))
+    config: cpal::StreamConfig,
+    capacity: usize,
+    link: Arc<Link>,
+) -> Result<(cpal::Stream, rtrb::Consumer<f32>), StreamingError>
+where
+    T: cpal::SizedSample,
+    f32: FromSample<T>,
+{
+    let (mut producer, consumer) = rtrb::RingBuffer::new(capacity);
+    let rt_once = Once::new();
+    let errors = Arc::clone(&link);
+    let stream = device.build_input_stream(
+        config,
+        move |data: &[T], _| {
+            try_set_rt_priority(&rt_once);
+            let n = producer.slots().min(data.len());
+            if n < data.len() {
+                link.count_xrun();
+            }
+            if let Ok(chunk) = producer.write_chunk_uninit(n) {
+                chunk.fill_from_iter(data.iter().map(|&s| f32::from_sample(s)));
+            }
+            link.notify();
+        },
+        move |e| errors.report(e),
+        None,
+    )?;
+    Ok((stream, consumer))
 }
 
-fn build_u8_input(
-    device: &cpal::Device,
-    config: &cpal::StreamConfig,
-    mut producer: rtrb::Producer<f32>,
-    notifier: Arc<AudioNotifier>,
-    xruns: Arc<AtomicU32>,
-) -> Result<cpal::Stream, StreamingError> {
-    use cpal::Sample;
-    let rt_once = Arc::new(Once::new());
-    device
-        .build_input_stream(
-            *config,
-            move |data: &[u8], _| {
-                try_set_rt_priority(&rt_once);
-                let n = producer.slots().min(data.len());
-                if n < data.len() {
-                    xruns.fetch_add(1, Ordering::Relaxed);
-                }
-                if n > 0 {
-                    producer
-                        .write_chunk_uninit(n)
-                        .expect("slots checked above")
-                        .fill_from_iter(data[..n].iter().map(|&s| s.to_float_sample()));
-                    notifier.notify();
-                }
-            },
-            |e| eprintln!("capture error: {e}"),
-            None,
-        )
-        .map_err(|e| StreamingError::Parameter(e.to_string()))
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use audio_samples::{nzu, sample_rate};
+
+    #[test]
+    fn buffers_must_match_the_device() {
+        let mono = AudioSamples::<f32>::zeros_mono(nzu!(8), sample_rate!(48000));
+        assert!(check_format(&mono, 1, 48_000).is_ok());
+        assert!(check_format(&mono, 2, 48_000).is_err());
+        assert!(check_format(&mono, 1, 44_100).is_err());
+    }
 }

@@ -16,7 +16,8 @@ pub trait AudioStream {
 
     /// Fill `buffer` with the next chunk of audio frames.
     ///
-    /// Returns `Ok(Some(n))` where `n` is the number of frames written, or `Ok(None)` when
+    /// Returns `Ok(Some(n))` where `n` is the number of frames written, from 1 to the number
+    /// of frames in `buffer`, or `Ok(None)` when
     /// the stream is exhausted. The buffer dimensions (channel count, sample rate, frame
     /// capacity) must match what the source was configured with.
     fn fill_chunk(

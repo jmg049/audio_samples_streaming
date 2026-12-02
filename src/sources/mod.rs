@@ -1,10 +1,14 @@
 #[cfg(feature = "aiff")]
+/// AIFF.
 pub mod aiff;
 #[cfg(feature = "device")]
+/// Audio devices.
 pub mod device;
 #[cfg(feature = "flac")]
+/// FLAC.
 pub mod flac;
 #[cfg(feature = "wav")]
+/// WAV.
 pub mod wav;
 
 #[cfg(feature = "aiff")]

@@ -2,20 +2,24 @@
 
 use rtrb::{Consumer, CopyToUninit, Producer, chunks::ChunkError};
 
-use crate::notify::AudioNotifier;
+use std::time::Instant;
+
+use crate::device::Link;
+use crate::error::StreamingError;
 
 /// Write all of `samples`, waiting for room as often as needed. Whole frames of `channels`
 /// samples are written at a time, so a callback never sees part of a frame.
 pub(crate) fn push_all(
     producer: &mut Producer<f32>,
-    notifier: &AudioNotifier,
+    link: &Link,
     channels: usize,
     mut samples: &[f32],
-) {
+) -> Result<(), StreamingError> {
+    let mut progress = Instant::now();
     while !samples.is_empty() {
         let n = whole_frames(producer.slots().min(samples.len()), channels);
         if n == 0 {
-            notifier.wait();
+            link.wait(progress)?;
             continue;
         }
         let (now, rest) = samples.split_at(n);
@@ -28,22 +32,25 @@ pub(crate) fn push_all(
             unsafe { chunk.commit_all() };
         }
         samples = rest;
+        progress = Instant::now();
     }
+    Ok(())
 }
 
 /// Fill all of `out`, waiting for samples as often as needed. Whole frames of `channels` samples
 /// are taken at a time, so the room left for the callback is always whole frames.
 pub(crate) fn pop_all(
     consumer: &mut Consumer<f32>,
-    notifier: &AudioNotifier,
+    link: &Link,
     channels: usize,
     out: &mut [f32],
-) {
+) -> Result<(), StreamingError> {
+    let mut progress = Instant::now();
     let mut done = 0;
     while done < out.len() {
         let n = whole_frames(consumer.slots().min(out.len() - done), channels);
         if n == 0 {
-            notifier.wait();
+            link.wait(progress)?;
             continue;
         }
         if let Ok(chunk) = consumer.read_chunk(n) {
@@ -54,7 +61,24 @@ pub(crate) fn pop_all(
             chunk.commit_all();
         }
         done += n;
+        progress = Instant::now();
     }
+    Ok(())
+}
+
+/// Wait until the callback has taken everything.
+pub(crate) fn drain(producer: &Producer<f32>, link: &Link) -> Result<(), StreamingError> {
+    let mut progress = Instant::now();
+    let mut free = producer.slots();
+    while free < producer.buffer().capacity() {
+        link.wait(progress)?;
+        let now = producer.slots();
+        if now != free {
+            free = now;
+            progress = Instant::now();
+        }
+    }
+    Ok(())
 }
 
 /// Fill a device callback's block with the samples available, then `silence`. Returns whether
@@ -99,7 +123,7 @@ mod tests {
     #[test]
     fn a_chunk_larger_than_the_ring_is_written_whole() {
         let (mut producer, mut consumer) = rtrb::RingBuffer::new(64);
-        let notifier = Arc::new(AudioNotifier::new());
+        let notifier = Arc::new(Link::new());
         let callback = Arc::clone(&notifier);
         let device = thread::spawn(move || {
             let mut heard = Vec::new();
@@ -114,14 +138,14 @@ mod tests {
             }
             heard
         });
-        push_all(&mut producer, &notifier, 2, &ramp(1000));
+        push_all(&mut producer, &notifier, 2, &ramp(1000)).unwrap();
         assert_eq!(device.join().unwrap(), ramp(1000));
     }
 
     #[test]
     fn a_chunk_larger_than_the_ring_is_read_whole() {
         let (mut producer, mut consumer) = rtrb::RingBuffer::new(64);
-        let notifier = Arc::new(AudioNotifier::new());
+        let notifier = Arc::new(Link::new());
         let callback = Arc::clone(&notifier);
         let device = thread::spawn(move || {
             for x in ramp(1000) {
@@ -132,7 +156,7 @@ mod tests {
             }
         });
         let mut out = vec![0.0; 1000];
-        pop_all(&mut consumer, &notifier, 2, &mut out);
+        pop_all(&mut consumer, &notifier, 2, &mut out).unwrap();
         device.join().unwrap();
         assert_eq!(out, ramp(1000));
     }
@@ -140,10 +164,20 @@ mod tests {
     #[test]
     fn a_short_tail_is_played_before_silence() {
         let (mut producer, mut consumer) = rtrb::RingBuffer::new(64);
-        push_all(&mut producer, &AudioNotifier::new(), 1, &[1.0, 2.0, 3.0]);
+        push_all(&mut producer, &Link::new(), 1, &[1.0, 2.0, 3.0]).unwrap();
         let mut block = [9.0; 8];
         assert!(drain_or_silence(&mut consumer, &mut block, 0.0, |x| x));
         assert_eq!(block, [1.0, 2.0, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
         assert_eq!(producer.slots(), 64);
+    }
+
+    #[test]
+    fn a_device_that_stops_is_an_error() {
+        let (mut producer, mut consumer) = rtrb::RingBuffer::new(8);
+        let link = Link::with_stall(std::time::Duration::from_millis(20));
+        let stalled = |r| matches!(r, Err(StreamingError::DeviceStalled(_)));
+        assert!(stalled(pop_all(&mut consumer, &link, 1, &mut [0.0; 4])));
+        assert!(stalled(push_all(&mut producer, &link, 1, &ramp(100))));
+        assert!(stalled(drain(&producer, &link)));
     }
 }

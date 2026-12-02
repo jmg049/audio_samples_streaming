@@ -70,15 +70,28 @@
 //! # }
 //! ```
 
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
+#![deny(clippy::undocumented_unsafe_blocks)]
+#![warn(missing_docs)]
+
+/// Error types.
 pub mod error;
+/// Adapters for rodio and async code.
 pub mod interop;
+/// Moves a whole source into a sink.
 pub mod pipeline;
+/// Sinks.
 pub mod sinks;
+/// Sources.
 pub mod sources;
+/// The source and sink traits.
 pub mod traits;
 
 #[cfg(feature = "device")]
-pub(crate) mod notify;
+pub(crate) mod device;
 #[cfg(feature = "device")]
 pub(crate) mod ring;
 
@@ -102,7 +115,7 @@ pub use sources::DeviceCapture;
 #[cfg(feature = "async")]
 pub use interop::AsyncAudioStream;
 #[cfg(feature = "rodio")]
-pub use interop::RodioSource;
+pub use interop::{RodioErrors, RodioSource};
 
 // Compiles the README's examples.
 #[cfg(all(doctest, feature = "wav", feature = "flac", feature = "device"))]

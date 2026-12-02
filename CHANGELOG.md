@@ -10,7 +10,18 @@ All notable changes to this project will be documented in this file.
 - `pipeline::run_finalized` — drives the pipeline and then consumes and finalizes the sink, so finalization can no longer be forgotten
 - Integration test suite covering WAV/FLAC pipelines, partial final chunks, and FLAC seek/reset
 
+- `WavFileSink::new_u8` writes 8-bit WAV
+- `RodioSource::errors` returns a `RodioErrors` that holds the error that ended the sound
+- `DevicePlayback::take_error` and `DeviceCapture::take_error`
+- `StreamingError::Device`, `DeviceStalled` and `DevicePaused` (`device` feature)
+
 ### Changed
+- Breaking: `StreamingError` is `#[non_exhaustive]`, and device errors are `Device` instead of `Parameter`
+- `WavFileSink::create_typed` with `U8` writes 8-bit samples instead of 16-bit
+- A target latency shorter than one frame or longer than one second is an error
+- `AudioStream::fill_chunk` must report between one frame and as many as the buffer holds
+- While a device is paused, a read, write or flush that would have to wait returns `DevicePaused`
+- `xruns` leaves out silence before the first chunk and after a flush, and counts the dropouts the driver reports
 - The minimum supported Rust version is 1.95
 - `FlacFileStream` decodes incrementally via `StreamedFlacFile` (memory bounded by one FLAC block) instead of fully decoding the file at construction; its type now carries the reader generic, matching `WavFileStream`
 - Requires `audio_samples` 3.0 and `audio_samples_io` 0.4. The file sources' `fill_chunk` returns an error for a buffer whose channel count or sample rate differs from the file's
@@ -20,6 +31,15 @@ All notable changes to this project will be documented in this file.
 - `DevicePlayback` plays a final block shorter than the device period; it was dropped, and `flush` and `finalize` waited forever
 - `DevicePlayback::write_chunk` returns `FormatMismatch` for a chunk whose sample rate, or channel count unless mono, differs from the device's
 - `pipeline::run` wrote the full buffer even when the source produced a partial chunk, leaking stale frames into the sink for sources that do not shrink the buffer (e.g. device capture)
+- A very long target latency aborted the program, and frame counts of zero or above the buffer's length panicked in `RodioSource`; too many frames panicked in `pipeline::run`
+- A lost or stopped device is an error; reads, writes and flushes waited forever, and device errors went only to stderr
+- `DevicePlayback::flush` and `finalize` wait until the last block has been heard
+- `DevicePlayback` and partial chunks in `pipeline::run` accept one-channel buffers made with `zeros_multi_channel`, and `DeviceCapture` fills them
+- `DeviceCapture::fill_chunk` returns `FormatMismatch` for a buffer with another sample rate or channel count
+- Devices whose own callback period is too long for the default ring buffer get a larger one
+- `WavFileSink` rejects a chunk with another sample rate, and a sample rate of 0
+- `RodioSource::current_span_len` is `None`; it was 0 at the start and then the wrong unit
+- `AsyncAudioStream` ends after an error instead of repeating it
 
 ## v0.1.0
 

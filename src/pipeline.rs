@@ -39,6 +39,7 @@ where
         match source.fill_chunk(buffer).map_err(Into::into)? {
             None => break,
             Some(n) => {
+                check_frames(n, buffer.samples_per_channel().get())?;
                 total_frames += n;
                 // File sources shrink the buffer itself on a partial (final) read, so
                 // the dimensions are re-checked after every fill. When a source reports
@@ -80,6 +81,16 @@ where
     Ok(total_frames)
 }
 
+/// A source must report between one frame and as many as the buffer holds.
+pub(crate) fn check_frames(n: usize, capacity: usize) -> StreamingResult<()> {
+    if n == 0 || n > capacity {
+        return Err(StreamingError::Parameter(format!(
+            "source reported {n} frames for a buffer of {capacity}"
+        )));
+    }
+    Ok(())
+}
+
 /// Copy the first `n` frames of `buffer` into a right-sized `AudioSamples`.
 ///
 /// Allocates — but only runs for partial chunks, which occur at most once per file
@@ -94,10 +105,7 @@ fn truncate_chunk<T: StandardSample + 'static>(
     let buf_frames = buffer.samples_per_channel().get();
     let sample_rate = buffer.sample_rate();
 
-    if channels.get() == 1 {
-        let src = buffer
-            .as_mono()
-            .ok_or_else(|| StreamingError::Parameter("expected mono buffer".into()))?;
+    if let Some(src) = buffer.as_mono() {
         let src_slice = src
             .as_slice()
             .ok_or_else(|| StreamingError::Parameter("buffer not contiguous".into()))?;

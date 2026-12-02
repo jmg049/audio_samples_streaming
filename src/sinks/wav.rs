@@ -24,8 +24,18 @@ pub struct WavFileSink<W: WriteSeek, T: StandardSample> {
 }
 
 impl<W: WriteSeek, T: StandardSample> WavFileSink<W, T> {
+    /// Create a sink that encodes to 8-bit PCM WAV.
+    pub fn new_u8(writer: W, channels: u16, sample_rate: u32) -> Result<Self, AudioIOError> {
+        check_rate(sample_rate)?;
+        Ok(Self {
+            inner: StreamedWavWriter::new_u8(writer, channels, sample_rate)?,
+            _marker: PhantomData,
+        })
+    }
+
     /// Create a sink that encodes to 16-bit PCM WAV (CD quality, lossless, widest compatibility).
     pub fn new_i16(writer: W, channels: u16, sample_rate: u32) -> Result<Self, AudioIOError> {
+        check_rate(sample_rate)?;
         Ok(Self {
             inner: StreamedWavWriter::new_i16(writer, channels, sample_rate)?,
             _marker: PhantomData,
@@ -34,6 +44,7 @@ impl<W: WriteSeek, T: StandardSample> WavFileSink<W, T> {
 
     /// Create a sink that encodes to 24-bit PCM WAV (studio standard, 144 dB dynamic range).
     pub fn new_i24(writer: W, channels: u16, sample_rate: u32) -> Result<Self, AudioIOError> {
+        check_rate(sample_rate)?;
         Ok(Self {
             inner: StreamedWavWriter::new_i24(writer, channels, sample_rate)?,
             _marker: PhantomData,
@@ -42,6 +53,7 @@ impl<W: WriteSeek, T: StandardSample> WavFileSink<W, T> {
 
     /// Create a sink that encodes to 32-bit integer PCM WAV.
     pub fn new_i32(writer: W, channels: u16, sample_rate: u32) -> Result<Self, AudioIOError> {
+        check_rate(sample_rate)?;
         Ok(Self {
             inner: StreamedWavWriter::new_i32(writer, channels, sample_rate)?,
             _marker: PhantomData,
@@ -50,6 +62,7 @@ impl<W: WriteSeek, T: StandardSample> WavFileSink<W, T> {
 
     /// Create a sink that encodes to 32-bit float WAV (IEEE 754, native internal format).
     pub fn new_f32(writer: W, channels: u16, sample_rate: u32) -> Result<Self, AudioIOError> {
+        check_rate(sample_rate)?;
         Ok(Self {
             inner: StreamedWavWriter::new_f32(writer, channels, sample_rate)?,
             _marker: PhantomData,
@@ -58,6 +71,7 @@ impl<W: WriteSeek, T: StandardSample> WavFileSink<W, T> {
 
     /// Create a sink that encodes to 64-bit float WAV (maximum precision, larger files).
     pub fn new_f64(writer: W, channels: u16, sample_rate: u32) -> Result<Self, AudioIOError> {
+        check_rate(sample_rate)?;
         Ok(Self {
             inner: StreamedWavWriter::new_f64(writer, channels, sample_rate)?,
             _marker: PhantomData,
@@ -83,6 +97,7 @@ impl<T: StandardSample + 'static> WavFileSink<BufWriter<File>, T> {
     where
         T: audio_samples::ConvertTo<f32>,
     {
+        check_rate(sample_rate)?;
         let writer = BufWriter::new(File::create(path)?);
         Self::new_f32(writer, channels, sample_rate)
     }
@@ -106,22 +121,16 @@ impl<T: StandardSample + 'static> WavFileSink<BufWriter<File>, T> {
     ) -> Result<Self, AudioIOError> {
         use audio_samples_io::ValidatedSampleType;
 
+        check_rate(sample_rate)?;
         let writer = BufWriter::new(File::create(path)?);
-        let inner = match sample_type {
-            // 8-bit output is widened to 16-bit, matching audio_samples_io's
-            // own dispatch for u8 streaming writes.
-            ValidatedSampleType::U8 | ValidatedSampleType::I16 => {
-                StreamedWavWriter::new_i16(writer, channels, sample_rate)?
-            }
-            ValidatedSampleType::I24 => StreamedWavWriter::new_i24(writer, channels, sample_rate)?,
-            ValidatedSampleType::I32 => StreamedWavWriter::new_i32(writer, channels, sample_rate)?,
-            ValidatedSampleType::F32 => StreamedWavWriter::new_f32(writer, channels, sample_rate)?,
-            ValidatedSampleType::F64 => StreamedWavWriter::new_f64(writer, channels, sample_rate)?,
-        };
-        Ok(Self {
-            inner,
-            _marker: PhantomData,
-        })
+        match sample_type {
+            ValidatedSampleType::U8 => Self::new_u8(writer, channels, sample_rate),
+            ValidatedSampleType::I16 => Self::new_i16(writer, channels, sample_rate),
+            ValidatedSampleType::I24 => Self::new_i24(writer, channels, sample_rate),
+            ValidatedSampleType::I32 => Self::new_i32(writer, channels, sample_rate),
+            ValidatedSampleType::F32 => Self::new_f32(writer, channels, sample_rate),
+            ValidatedSampleType::F64 => Self::new_f64(writer, channels, sample_rate),
+        }
     }
 }
 
@@ -133,6 +142,13 @@ impl<W: WriteSeek, T: StandardSample + 'static> AudioSink for WavFileSink<W, T> 
         &mut self,
         chunk: &AudioSamples<'static, Self::Sample>,
     ) -> Result<(), Self::Error> {
+        let rate = AudioStreamWriter::sample_rate(&self.inner);
+        if chunk.sample_rate().get() != rate {
+            return Err(AudioIOError::corrupted_data_simple(
+                "Sample rate mismatch",
+                format!("sink is {rate} Hz, chunk is {} Hz", chunk.sample_rate()),
+            ));
+        }
         self.inner.write_frames(chunk)?;
         Ok(())
     }
@@ -144,4 +160,12 @@ impl<W: WriteSeek, T: StandardSample + 'static> AudioSink for WavFileSink<W, T> 
     fn finalize(mut self) -> Result<(), Self::Error> {
         AudioStreamWriter::finalize(&mut self.inner)
     }
+}
+
+/// Checked before the file is created, so an existing one is not emptied.
+fn check_rate(sample_rate: u32) -> Result<(), AudioIOError> {
+    if sample_rate == 0 {
+        return Err(AudioIOError::unsupported_format("a sample rate of 0 Hz"));
+    }
+    Ok(())
 }

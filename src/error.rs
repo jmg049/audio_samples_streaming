@@ -2,6 +2,7 @@ use thiserror::Error;
 
 /// All errors that can be produced by streaming operations.
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum StreamingError {
     /// An underlying I/O error from the OS or file system.
     #[error(transparent)]
@@ -35,9 +36,25 @@ pub enum StreamingError {
     /// A construction or configuration parameter was invalid.
     ///
     /// Common causes: no default input/output device, device open failure, ring buffer
-    /// size of zero.
+    /// size of zero, a source reporting a frame count its buffer cannot hold.
     #[error("parameter error: {0}")]
     Parameter(String),
+
+    /// An error from the audio device.
+    #[cfg(feature = "device")]
+    #[error("device error: {0}")]
+    Device(#[from] cpal::Error),
+
+    /// The device stopped moving audio for this long.
+    #[cfg(feature = "device")]
+    #[error("device moved no audio for {0:?}")]
+    DeviceStalled(std::time::Duration),
+
+    /// The call would wait for audio to move, but the device is paused.
+    #[cfg(feature = "device")]
+    #[error("device is paused")]
+    DevicePaused,
 }
 
+/// A result with [`StreamingError`].
 pub type StreamingResult<T> = Result<T, StreamingError>;

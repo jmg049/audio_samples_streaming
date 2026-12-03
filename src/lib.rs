@@ -12,19 +12,74 @@
 //!
 //! | Type | Direction | Feature |
 //! |------|-----------|---------|
-//! | [`FileStream`] | source | `wav`, `flac` or `aiff` |
-//! | [`FileSink`] | sink | `wav` or `flac` |
-//! | [`WavFileStream`] | source | `wav` |
-//! | [`WavFileSink`] | sink | `wav` |
-//! | [`FlacFileStream`] | source | `flac` |
-//! | [`FlacFileSink`] | sink | `flac` |
-//! | [`ResampledStream`] | source adapter | `resampling` |
-//! | [`AiffFileStream`] | source | `aiff` |
-//! | [`DeviceCapture`] | source | `device` |
-//! | [`DevicePlayback`] | sink | `device` |
-//! | [`RodioSource`] | source adapter | `rodio` |
-//! | [`AsyncAudioStream`] | stream adapter | `async` |
-//! | [`AsyncAudioSink`] | sink adapter | `async` |
+#![cfg_attr(
+    any(feature = "wav", feature = "flac", feature = "aiff"),
+    doc = "| [`FileStream`] | source | `wav`, `flac` or `aiff` |"
+)]
+#![cfg_attr(
+    not(any(feature = "wav", feature = "flac", feature = "aiff")),
+    doc = "| `FileStream` | source | `wav`, `flac` or `aiff` |"
+)]
+#![cfg_attr(
+    any(feature = "wav", feature = "flac"),
+    doc = "| [`FileSink`] | sink | `wav` or `flac` |"
+)]
+#![cfg_attr(
+    not(any(feature = "wav", feature = "flac")),
+    doc = "| `FileSink` | sink | `wav` or `flac` |"
+)]
+#![cfg_attr(feature = "wav", doc = "| [`WavFileStream`] | source | `wav` |")]
+#![cfg_attr(not(feature = "wav"), doc = "| `WavFileStream` | source | `wav` |")]
+#![cfg_attr(feature = "wav", doc = "| [`WavFileSink`] | sink | `wav` |")]
+#![cfg_attr(not(feature = "wav"), doc = "| `WavFileSink` | sink | `wav` |")]
+#![cfg_attr(feature = "flac", doc = "| [`FlacFileStream`] | source | `flac` |")]
+#![cfg_attr(not(feature = "flac"), doc = "| `FlacFileStream` | source | `flac` |")]
+#![cfg_attr(feature = "flac", doc = "| [`FlacFileSink`] | sink | `flac` |")]
+#![cfg_attr(not(feature = "flac"), doc = "| `FlacFileSink` | sink | `flac` |")]
+#![cfg_attr(
+    feature = "resampling",
+    doc = "| [`ResampledStream`] | source adapter | `resampling` |"
+)]
+#![cfg_attr(
+    not(feature = "resampling"),
+    doc = "| `ResampledStream` | source adapter | `resampling` |"
+)]
+#![cfg_attr(feature = "aiff", doc = "| [`AiffFileStream`] | source | `aiff` |")]
+#![cfg_attr(not(feature = "aiff"), doc = "| `AiffFileStream` | source | `aiff` |")]
+#![cfg_attr(feature = "device", doc = "| [`DeviceCapture`] | source | `device` |")]
+#![cfg_attr(
+    not(feature = "device"),
+    doc = "| `DeviceCapture` | source | `device` |"
+)]
+#![cfg_attr(feature = "device", doc = "| [`DevicePlayback`] | sink | `device` |")]
+#![cfg_attr(
+    not(feature = "device"),
+    doc = "| `DevicePlayback` | sink | `device` |"
+)]
+#![cfg_attr(
+    feature = "rodio",
+    doc = "| [`RodioSource`] | source adapter | `rodio` |"
+)]
+#![cfg_attr(
+    not(feature = "rodio"),
+    doc = "| `RodioSource` | source adapter | `rodio` |"
+)]
+#![cfg_attr(
+    feature = "async",
+    doc = "| [`AsyncAudioStream`] | stream adapter | `async` |"
+)]
+#![cfg_attr(
+    not(feature = "async"),
+    doc = "| `AsyncAudioStream` | stream adapter | `async` |"
+)]
+#![cfg_attr(
+    feature = "async",
+    doc = "| [`AsyncAudioSink`] | sink adapter | `async` |"
+)]
+#![cfg_attr(
+    not(feature = "async"),
+    doc = "| `AsyncAudioSink` | sink adapter | `async` |"
+)]
 //!
 //! No features are enabled by default.
 //!

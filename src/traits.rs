@@ -261,8 +261,7 @@ pub trait AudioSink {
 
     /// Finalize the sink, flushing and releasing all resources.
     ///
-    /// Must be called once when writing is complete. For [`WavFileSink`](crate::WavFileSink)
-    /// this writes the correct byte-count fields into the WAV header; omitting it produces
+    /// Must be called once when writing is complete. For a WAV sink this writes the correct byte-count fields into the WAV header; omitting it produces
     /// a malformed file.
     fn finalize(self) -> Result<(), Self::Error>;
 }

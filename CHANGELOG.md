@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- `pipeline::Run` moves a source into a sink with a stop handle, a time limit and progress reports, and returns a `RunSummary` with the frames and why it ended (`RunEnd`)
 - `MemoryStream` reads audio in memory; `Generator` makes audio with a function, with `sine` and `silence` ready-made
 - `Tee` writes each chunk to several sinks
 - `AudioStream::for_each_window` hands out overlapping windows of a fixed length

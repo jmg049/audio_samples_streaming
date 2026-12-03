@@ -168,6 +168,34 @@ fn main() -> StreamingResult<()> {
 }
 ```
 
+### Stop, limit and watch a run
+
+`pipeline::Run` moves a source into a sink like `write_to`, and can also stop when a
+`StopHandle` is stopped, stop after a time limit, and report progress after each chunk.
+
+```rust,no_run
+use audio_samples::nzu;
+use audio_samples_streaming::pipeline::Run;
+use audio_samples_streaming::{AudioStream, DeviceCapture, FileSink, StreamingResult};
+use std::time::Duration;
+
+fn main() -> StreamingResult<()> {
+    let mut mic = DeviceCapture::from_default_input(None)?;
+    let sink = FileSink::create("recording.wav", mic.format())?;
+    let mut buffer = mic.buffer(nzu!(1024));
+    // The device's own handle also wakes it while it waits for audio.
+    let stop = mic.stop_handle().unwrap();
+    // Give `stop` to another thread, a button or a Ctrl-C handler, and call `stop.stop()`.
+    let summary = Run::new()
+        .stop(stop)
+        .timeout(Duration::from_secs(60))
+        .progress(|frames| println!("{frames} frames"))
+        .run_finalized(&mut mic, sink, &mut buffer)?;
+    println!("{} frames, ended by {:?}", summary.frames, summary.end);
+    Ok(())
+}
+```
+
 ### Use async code
 
 ```rust,no_run

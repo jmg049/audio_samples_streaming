@@ -1,10 +1,12 @@
 use std::num::NonZeroUsize;
+use std::time::{Duration, Instant};
 
 use audio_samples::AudioSamples;
 use audio_samples::traits::StandardSample;
 
 use crate::error::{StreamingError, StreamingResult};
 use crate::format::AudioFormat;
+use crate::stop::StopHandle;
 use crate::traits::{AudioSink, AudioStream};
 
 /// Drive `source` into `sink` chunk by chunk using a pre-allocated `buffer`.
@@ -85,6 +87,199 @@ where
     let total_frames = run(source, &mut sink, buffer)?;
     sink.finalize().map_err(Into::into)?;
     Ok(total_frames)
+}
+
+/// Why a [`Run`] ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum RunEnd {
+    /// The source had no more audio.
+    Finished,
+    /// The stop handle was stopped.
+    Stopped,
+    /// The time limit passed.
+    TimedOut,
+}
+
+/// What a [`Run`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RunSummary {
+    /// Frames written to the sink.
+    pub frames: usize,
+    /// Why the run ended.
+    pub end: RunEnd,
+}
+
+/// [`run`] with a time limit, a stop handle and progress reports.
+///
+/// Set the options you want, then call [`run`](Self::run) or
+/// [`run_finalized`](Self::run_finalized). A stop or a time limit is not an error: the run
+/// ends as if the source had ended, flushes the sink, and says why in its [`RunSummary`].
+///
+/// The stop handle and the time limit are checked between chunks. A source or sink that is
+/// waiting, such as a device, notices a stop at once only if it is its own handle: pass
+/// `source.stop_handle()` (or the sink's) to [`stop`](Self::stop). The `Stopped` error it
+/// then returns ends the run like any other stop.
+///
+/// ```
+/// use std::time::Duration;
+/// use audio_samples::nzu;
+/// use audio_samples_streaming::pipeline::{Run, RunEnd};
+/// use audio_samples_streaming::{AudioFormat, AudioSink, AudioStream, Generator, StopHandle};
+/// # struct Discard;
+/// # impl AudioSink for Discard {
+/// #     type Sample = f32;
+/// #     type Error = audio_samples_streaming::StreamingError;
+/// #     fn write_chunk(&mut self, _: &audio_samples::AudioSamples<'static, f32>) -> Result<(), Self::Error> { Ok(()) }
+/// #     fn flush(&mut self) -> Result<(), Self::Error> { Ok(()) }
+/// #     fn finalize(self) -> Result<(), Self::Error> { Ok(()) }
+/// # }
+///
+/// // A tone with no end, cut off after 50 ms of wall-clock time or a stop, whichever is first.
+/// let mut source = Generator::<f32, _>::sine(AudioFormat::new(48_000, 1)?, 440.0, 0.5);
+/// let mut buffer = source.buffer(nzu!(480));
+/// let stop = StopHandle::new(); // Call `stop.stop()` from another thread to end the run.
+/// let mut chunks = 0;
+/// let summary = Run::new()
+///     .stop(stop.clone())
+///     .timeout(Duration::from_millis(50))
+///     .progress(|_frames| chunks += 1)
+///     .run(&mut source, &mut Discard, &mut buffer)?;
+/// assert_eq!(summary.end, RunEnd::TimedOut);
+/// assert_eq!(summary.frames, chunks * 480);
+/// # Ok::<(), audio_samples_streaming::StreamingError>(())
+/// ```
+#[must_use]
+pub struct Run<P = fn(usize)> {
+    stop: Option<StopHandle>,
+    timeout: Option<Duration>,
+    progress: P,
+}
+
+impl Run {
+    /// A run with no time limit, no stop handle and no progress reports.
+    pub fn new() -> Self {
+        Self {
+            stop: None,
+            timeout: None,
+            progress: |_| {},
+        }
+    }
+}
+
+impl Default for Run {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<P: FnMut(usize)> Run<P> {
+    /// End the run when `handle` is stopped.
+    pub fn stop(mut self, handle: StopHandle) -> Self {
+        self.stop = Some(handle);
+        self
+    }
+
+    /// End the run once `limit` has passed since it started. This is time on the clock, not
+    /// audio time: to keep a length of audio, use [`AudioStream::take`].
+    pub fn timeout(mut self, limit: Duration) -> Self {
+        self.timeout = Some(limit);
+        self
+    }
+
+    /// Call `report` after each chunk is written, with the number of frames written so far.
+    pub fn progress<Q: FnMut(usize)>(self, report: Q) -> Run<Q> {
+        Run {
+            stop: self.stop,
+            timeout: self.timeout,
+            progress: report,
+        }
+    }
+
+    /// Move `source` into `sink` as [`run`] does, with these options. The sink is flushed but
+    /// not finalized.
+    ///
+    /// # Errors
+    /// Reading, writing or flushing fails, or the source reports a frame count its buffer
+    /// cannot hold.
+    pub fn run<S, K>(
+        mut self,
+        source: &mut S,
+        sink: &mut K,
+        buffer: &mut AudioSamples<'static, S::Sample>,
+    ) -> StreamingResult<RunSummary>
+    where
+        S: AudioStream,
+        K: AudioSink<Sample = S::Sample>,
+    {
+        let deadline = self.timeout.map(|limit| Instant::now() + limit);
+        let (format, frames) = (AudioFormat::of(buffer), buffer.samples_per_channel());
+        let mut total = 0;
+        let end = loop {
+            if self.stop.as_ref().is_some_and(StopHandle::is_stopped) {
+                break RunEnd::Stopped;
+            }
+            if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+                break RunEnd::TimedOut;
+            }
+            if buffer.samples_per_channel() != frames {
+                *buffer = format.buffer(frames);
+            }
+            let n = match self.stopped(source.fill_chunk(buffer).map_err(Into::into))? {
+                Some(Some(n)) => n,
+                Some(None) => break RunEnd::Finished,
+                None => break RunEnd::Stopped,
+            };
+            check_frames(n, buffer.samples_per_channel().get())?;
+            let written = if n == buffer.samples_per_channel().get() {
+                sink.write_chunk(buffer).map_err(Into::into)
+            } else {
+                sink.write_chunk(&truncate_chunk(buffer, n)?)
+                    .map_err(Into::into)
+            };
+            if self.stopped(written)?.is_none() {
+                break RunEnd::Stopped;
+            }
+            total += n;
+            (self.progress)(total);
+        };
+        // A sink stopped through its own handle may refuse to flush.
+        self.stopped(sink.flush().map_err(Into::into))?;
+        Ok(RunSummary { frames: total, end })
+    }
+
+    /// As [`run`](Self::run), then finalize `sink`, also when the run was stopped or timed
+    /// out.
+    ///
+    /// # Errors
+    /// As [`run`](Self::run), or finalizing fails.
+    pub fn run_finalized<S, K>(
+        self,
+        source: &mut S,
+        mut sink: K,
+        buffer: &mut AudioSamples<'static, S::Sample>,
+    ) -> StreamingResult<RunSummary>
+    where
+        S: AudioStream,
+        K: AudioSink<Sample = S::Sample>,
+    {
+        let summary = self.run(source, &mut sink, buffer)?;
+        sink.finalize().map_err(Into::into)?;
+        Ok(summary)
+    }
+
+    /// `Ok(None)` for a [`StreamingError::Stopped`] that this run's stop handle caused.
+    fn stopped<T>(&self, result: StreamingResult<T>) -> StreamingResult<Option<T>> {
+        match result {
+            Ok(value) => Ok(Some(value)),
+            Err(StreamingError::Stopped)
+                if self.stop.as_ref().is_some_and(StopHandle::is_stopped) =>
+            {
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
+    }
 }
 
 /// A source must report between one frame and as many as the buffer holds.

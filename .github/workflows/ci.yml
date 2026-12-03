@@ -1,6 +1,7 @@
 # Formatting, Clippy, tests and documentation on every push to main and every pull
-# request. Every warning fails its job. Device tests need no sound card; Linux builds
-# need the ALSA headers.
+# request, on the latest stable Rust, and a build check on the oldest supported Rust
+# (`rust-version` in Cargo.toml). Every warning fails its job. Device tests need no sound
+# card; Linux builds need the ALSA headers.
 name: CI
 
 on:
@@ -17,8 +18,8 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  RUST_TOOLCHAIN: "1.99.1"
-  ALL_FEATURES: wav,flac,aiff,device,rodio,async,resampling,filter
+  RUST_TOOLCHAIN: stable
+  ALL_FEATURES: wav,flac,aiff,opus,device,rodio,async,resampling,filter
 
 jobs:
   fmt:
@@ -49,7 +50,8 @@ jobs:
           - "async"
           - "resampling"
           - "filter"
-          - "wav,flac,aiff,device,rodio,async,resampling,filter"
+          - "opus"
+          - "wav,flac,aiff,opus,device,rodio,async,resampling,filter"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -92,8 +94,25 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo test --features "$ALL_FEATURES"
 
+  # Each feature set on its own, so a link that breaks under one feature is caught.
   doc:
+    name: doc (${{ matrix.features || 'default' }})
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        features:
+          - ""
+          - "wav"
+          - "flac"
+          - "aiff"
+          - "device"
+          - "rodio"
+          - "async"
+          - "resampling"
+          - "filter"
+          - "opus"
+          - "wav,flac,aiff,opus,device,rodio,async,resampling,filter"
     env:
       RUSTDOCFLAGS: -D warnings
     steps:
@@ -107,10 +126,15 @@ jobs:
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
           rustup default "$RUST_TOOLCHAIN"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: cargo doc --no-deps --features "$ALL_FEATURES"
+        with:
+          key: doc-${{ matrix.features }}
+      - name: doc
+        env:
+          FEATURES: ${{ matrix.features }}
+        run: cargo doc --no-deps --features "$FEATURES"
 
+  # Builds every feature set with the toolchain that Cargo.toml's `rust-version` names.
   msrv:
-    name: msrv (1.95)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -120,10 +144,20 @@ jobs:
         run: sudo apt-get update && sudo apt-get install --yes libasound2-dev
       - name: Install Rust
         run: |
-          rustup toolchain install 1.95.0 --profile minimal --no-self-update
-          rustup default 1.95.0
+          msrv=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
+          test -n "$msrv" || { echo "no rust-version in Cargo.toml"; exit 1; }
+          rustup toolchain install "$msrv" --profile minimal --no-self-update
+          rustup default "$msrv"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: cargo check --features "$ALL_FEATURES"
+        with:
+          key: msrv
+      - name: check
+        run: |
+          for f in "" wav flac aiff device rodio async resampling filter opus "$ALL_FEATURES"; do
+            echo "::group::features: ${f:-default}"
+            cargo check --all-targets --features "$f"
+            echo "::endgroup::"
+          done
 
   release-script:
     runs-on: ubuntu-24.04

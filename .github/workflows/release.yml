@@ -75,7 +75,7 @@ jobs:
         run: |
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
           rustup default "$RUST_TOOLCHAIN"
-      - run: cargo test --features wav,flac,aiff,device,rodio,async,resampling,filter
+      - run: cargo test --features wav,flac,aiff,opus,device,rodio,async,resampling,filter
 
   dry-run:
     if: github.event_name == 'workflow_dispatch' && inputs.dry_run
@@ -97,7 +97,7 @@ jobs:
         run: |
           cargo package --no-verify
           python3 "$RELEASE_META" check-size target/package/*.crate
-      - run: cargo publish --dry-run --features wav,flac,aiff,device,rodio,async,resampling,filter
+      - run: cargo publish --dry-run --features wav,flac,aiff,opus,device,rodio,async,resampling,filter
 
   publish:
     if: github.event_name == 'push' || !inputs.dry_run
@@ -142,7 +142,7 @@ jobs:
         if: steps.state.outputs.publish == 'true'
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
-        run: cargo publish --features wav,flac,aiff,device,rodio,async,resampling,filter
+        run: cargo publish --features wav,flac,aiff,opus,device,rodio,async,resampling,filter
 
   github-release:
     needs: [verify, publish]

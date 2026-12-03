@@ -67,12 +67,12 @@ where
         self.second.write_chunk(chunk).map_err(Into::into)
     }
 
-    /// The handle of the one sink that has one. A handle stops only its own sink, so when both
-    /// sinks have one there is none for the pair.
+    /// A handle that stops every sink that has one, or `None` if neither has one.
     fn stop_handle(&self) -> Option<StopHandle> {
         match (self.first.stop_handle(), self.second.stop_handle()) {
+            (Some(first), Some(second)) => Some(StopHandle::all([first, second])),
             (Some(handle), None) | (None, Some(handle)) => Some(handle),
-            _ => None,
+            (None, None) => None,
         }
     }
 

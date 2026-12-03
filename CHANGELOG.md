@@ -9,7 +9,8 @@ All notable changes to this project will be documented in this file.
 - `WavPipeSink` writes WAV to a destination that cannot seek, with a known or unknown length
 - `pipeline::Run` moves a source into a sink with a stop handle, a time limit and progress reports, and returns a `RunSummary` with the frames and why it ended (`RunEnd`)
 - `MemoryStream` reads audio in memory; `Generator` makes audio with a function, with `sine` and `silence` ready-made
-- `Tee` writes each chunk to several sinks
+- `Tee` writes each chunk to several sinks; its `stop_handle` stops every sink that has one
+- `StopHandle::all` makes one handle that stops several sources or sinks
 - `AudioStream::for_each_window` hands out overlapping windows of a fixed length
 - `ChunkFilter`, `Filtered` and `AudioStream::filter` (`filter` feature) run IIR filters from `audio_samples` over a stream, keeping each channel's state between chunks
 - `AiffFileStream` (`aiff` feature): an `AudioStream` source over `audio_samples_io`'s new `StreamedAiffFile`, mirroring `WavFileStream`/`FlacFileStream`

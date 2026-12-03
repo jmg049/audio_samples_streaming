@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use audio_samples::{AudioSamples, nzu};
 use audio_samples_streaming::{
-    AudioFormat, AudioSink, AudioStream, Generator, MemoryStream, StreamingError, StreamingResult,
-    Tee,
+    AudioFormat, AudioSink, AudioStream, Generator, MemoryStream, StopHandle, StreamingError,
+    StreamingResult, Tee,
 };
 use non_empty_slice::NonEmptyVec;
 
@@ -39,6 +39,7 @@ struct Collect {
     samples: Rc<RefCell<Vec<f32>>>,
     finalized: Rc<RefCell<bool>>,
     fail_writes: bool,
+    stop: Option<StopHandle>,
 }
 
 impl AudioSink for Collect {
@@ -51,6 +52,10 @@ impl AudioSink for Collect {
         }
         self.samples.borrow_mut().extend(chunk.to_interleaved_vec());
         Ok(())
+    }
+
+    fn stop_handle(&self) -> Option<StopHandle> {
+        self.stop.clone()
     }
 
     fn flush(&mut self) -> StreamingResult<()> {
@@ -177,6 +182,27 @@ fn a_tee_reports_a_failed_write_and_still_finalizes_both() {
     assert!(tee.write_chunk(&chunk).is_err());
     tee.finalize().unwrap();
     assert!(*good.finalized.borrow() && *bad.finalized.borrow());
+}
+
+#[test]
+fn a_tee_stop_handle_stops_every_sink_that_has_one() {
+    let with_stop = || Collect {
+        stop: Some(StopHandle::new()),
+        ..Collect::default()
+    };
+    let (a, b, c) = (with_stop(), Collect::default(), with_stop());
+    assert!(
+        Tee::new(b.clone(), Collect::default())
+            .stop_handle()
+            .is_none()
+    );
+
+    let tee = Tee::new(a.clone(), b.clone()).and(c.clone());
+    let handle = tee.stop_handle().unwrap();
+    handle.stop();
+    assert!(a.stop.unwrap().is_stopped());
+    assert!(c.stop.unwrap().is_stopped());
+    assert!(handle.is_stopped());
 }
 
 /// Windows taken straight from the whole signal, padded with zeros.

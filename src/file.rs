@@ -2,7 +2,7 @@
 
 use std::fs::File;
 use std::io::BufReader;
-#[cfg(any(feature = "wav", feature = "flac"))]
+#[cfg(any(feature = "wav", feature = "flac", feature = "opus"))]
 use std::io::BufWriter;
 use std::num::NonZeroU32;
 use std::path::Path;
@@ -14,11 +14,11 @@ use audio_samples_io::types::FileType;
 
 use crate::error::{StreamingError, StreamingResult};
 use crate::format::AudioFormat;
-#[cfg(any(feature = "wav", feature = "flac"))]
+#[cfg(any(feature = "wav", feature = "flac", feature = "opus"))]
 use crate::traits::AudioSink;
 use crate::traits::AudioStream;
 
-/// Open a WAV, FLAC or AIFF file as `f32` audio. For another sample type use
+/// Open a WAV, FLAC, AIFF or Ogg Opus file as `f32` audio. For another sample type use
 /// [`FileStream::open`], as in `FileStream::<i16>::open`.
 ///
 /// The type comes from the file's contents, and from its name if those do not say. Each type
@@ -37,6 +37,8 @@ enum Reader<T: StandardSample> {
     Flac(crate::FlacFileStream<BufReader<File>, T>),
     #[cfg(feature = "aiff")]
     Aiff(crate::AiffFileStream<BufReader<File>, T>),
+    #[cfg(feature = "opus")]
+    Opus(crate::OpusFileStream<BufReader<File>, T>),
 }
 
 /// An [`AudioStream`] that reads a file of any enabled type.
@@ -51,6 +53,8 @@ macro_rules! each {
             Reader::Flac($inner) => $do,
             #[cfg(feature = "aiff")]
             Reader::Aiff($inner) => $do,
+            #[cfg(feature = "opus")]
+            Reader::Opus($inner) => $do,
         }
     };
 }
@@ -69,6 +73,8 @@ impl<T: StandardSample + 'static> FileStream<T> {
             FileType::FLAC => Reader::Flac(crate::FlacFileStream::open(path)?),
             #[cfg(feature = "aiff")]
             FileType::AIFF => Reader::Aiff(crate::AiffFileStream::open(path)?),
+            #[cfg(feature = "opus")]
+            FileType::Opus => Reader::Opus(crate::OpusFileStream::open(path)?),
             other => {
                 // A missing file is reported as such.
                 File::open(path)?;
@@ -131,22 +137,26 @@ impl<T: StandardSample + 'static> AudioStream for FileStream<T> {
     }
 }
 
-#[cfg(any(feature = "wav", feature = "flac"))]
+#[cfg(any(feature = "wav", feature = "flac", feature = "opus"))]
 enum Writer<T: StandardSample> {
     #[cfg(feature = "wav")]
     Wav(crate::WavFileSink<BufWriter<File>, T>),
     #[cfg(feature = "flac")]
     Flac(crate::FlacFileSink<BufWriter<File>, T>),
+    #[cfg(feature = "opus")]
+    Opus(crate::OpusFileSink<BufWriter<File>, T>),
 }
 
-/// An [`AudioSink`] that writes a WAV or FLAC file, chosen by the file name's extension.
+/// An [`AudioSink`] that writes a WAV, FLAC or Ogg Opus file, chosen by the file name's
+/// extension.
 ///
 /// WAV keeps the sample type `T`. FLAC holds 16 or 24 bits; see
-/// [`FlacFileSink`](crate::sinks).
-#[cfg(any(feature = "wav", feature = "flac"))]
+/// [`FlacFileSink`](crate::sinks). Opus takes only 48 kHz audio with one or two channels; see
+/// [`OpusFileSink`](crate::sinks).
+#[cfg(any(feature = "wav", feature = "flac", feature = "opus"))]
 pub struct FileSink<T: StandardSample>(Writer<T>);
 
-#[cfg(any(feature = "wav", feature = "flac"))]
+#[cfg(any(feature = "wav", feature = "flac", feature = "opus"))]
 impl<T: StandardSample + 'static> FileSink<T> {
     /// Create a file.
     ///
@@ -171,12 +181,14 @@ impl<T: StandardSample + 'static> FileSink<T> {
             }
             #[cfg(feature = "flac")]
             FileType::FLAC => Writer::Flac(crate::FlacFileSink::create(path, channels, rate)?),
+            #[cfg(feature = "opus")]
+            FileType::Opus => Writer::Opus(crate::OpusFileSink::create(path, channels, rate)?),
             other => return Err(not_supported(other)),
         }))
     }
 }
 
-#[cfg(any(feature = "wav", feature = "flac"))]
+#[cfg(any(feature = "wav", feature = "flac", feature = "opus"))]
 impl<T: StandardSample + 'static> AudioSink for FileSink<T> {
     type Sample = T;
     type Error = AudioIOError;
@@ -187,6 +199,8 @@ impl<T: StandardSample + 'static> AudioSink for FileSink<T> {
             Writer::Wav(s) => s.write_chunk(chunk),
             #[cfg(feature = "flac")]
             Writer::Flac(s) => s.write_chunk(chunk),
+            #[cfg(feature = "opus")]
+            Writer::Opus(s) => s.write_chunk(chunk),
         }
     }
 
@@ -196,6 +210,8 @@ impl<T: StandardSample + 'static> AudioSink for FileSink<T> {
             Writer::Wav(s) => s.flush(),
             #[cfg(feature = "flac")]
             Writer::Flac(s) => s.flush(),
+            #[cfg(feature = "opus")]
+            Writer::Opus(s) => s.flush(),
         }
     }
 
@@ -205,6 +221,8 @@ impl<T: StandardSample + 'static> AudioSink for FileSink<T> {
             Writer::Wav(s) => s.finalize(),
             #[cfg(feature = "flac")]
             Writer::Flac(s) => s.finalize(),
+            #[cfg(feature = "opus")]
+            Writer::Opus(s) => s.finalize(),
         }
     }
 }

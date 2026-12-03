@@ -129,12 +129,12 @@ pub trait AudioStream {
         pipeline::run_finalized(&mut self, sink, &mut buffer)
     }
 
-    /// Write everything to a WAV or FLAC file, chosen by the extension. Returns the number of
+    /// Write everything to a WAV, FLAC or Opus file, chosen by the extension. Returns the number of
     /// frames. WAV keeps the sample type.
     ///
     /// # Errors
     /// The file cannot be created in this format, or reading or writing fails.
-    #[cfg(any(feature = "wav", feature = "flac"))]
+    #[cfg(any(feature = "wav", feature = "flac", feature = "opus"))]
     fn save<P: AsRef<std::path::Path>>(self, path: P) -> StreamingResult<usize>
     where
         Self: Sized,

@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- `OpusFileStream` and `OpusFileSink` (`opus` feature) read and write Ogg Opus; `open`, `FileStream`, `FileSink` and `save` handle `.opus` files. Writing takes 48 kHz audio only; other rates are an error that says to resample first
 - `WavFileStream`, `FlacFileStream` and `AiffFileStream` have `new_forward_only`, which reads from a source that cannot seek
 - `WavPipeSink` writes WAV to a destination that cannot seek, with a known or unknown length
 - `WavFileSink::set_metadata` and `WavPipeSink::with_metadata` write LIST/INFO tags and cue points after the audio

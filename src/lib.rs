@@ -16,20 +16,20 @@
 //! | [`Generator`] | source | |
 //! | [`Tee`] | sink to several sinks | |
 #![cfg_attr(
-    any(feature = "wav", feature = "flac", feature = "aiff"),
-    doc = "| [`FileStream`] | source | `wav`, `flac` or `aiff` |"
+    any(feature = "wav", feature = "flac", feature = "aiff", feature = "opus"),
+    doc = "| [`FileStream`] | source | `wav`, `flac`, `aiff` or `opus` |"
 )]
 #![cfg_attr(
-    not(any(feature = "wav", feature = "flac", feature = "aiff")),
-    doc = "| `FileStream` | source | `wav`, `flac` or `aiff` |"
+    not(any(feature = "wav", feature = "flac", feature = "aiff", feature = "opus")),
+    doc = "| `FileStream` | source | `wav`, `flac`, `aiff` or `opus` |"
 )]
 #![cfg_attr(
-    any(feature = "wav", feature = "flac"),
-    doc = "| [`FileSink`] | sink | `wav` or `flac` |"
+    any(feature = "wav", feature = "flac", feature = "opus"),
+    doc = "| [`FileSink`] | sink | `wav`, `flac` or `opus` |"
 )]
 #![cfg_attr(
-    not(any(feature = "wav", feature = "flac")),
-    doc = "| `FileSink` | sink | `wav` or `flac` |"
+    not(any(feature = "wav", feature = "flac", feature = "opus")),
+    doc = "| `FileSink` | sink | `wav`, `flac` or `opus` |"
 )]
 #![cfg_attr(feature = "wav", doc = "| [`WavFileStream`] | source | `wav` |")]
 #![cfg_attr(not(feature = "wav"), doc = "| `WavFileStream` | source | `wav` |")]
@@ -47,6 +47,10 @@
 #![cfg_attr(not(feature = "flac"), doc = "| `FlacFileStream` | source | `flac` |")]
 #![cfg_attr(feature = "flac", doc = "| [`FlacFileSink`] | sink | `flac` |")]
 #![cfg_attr(not(feature = "flac"), doc = "| `FlacFileSink` | sink | `flac` |")]
+#![cfg_attr(feature = "opus", doc = "| [`OpusFileStream`] | source | `opus` |")]
+#![cfg_attr(not(feature = "opus"), doc = "| `OpusFileStream` | source | `opus` |")]
+#![cfg_attr(feature = "opus", doc = "| [`OpusFileSink`] | sink | `opus` |")]
+#![cfg_attr(not(feature = "opus"), doc = "| `OpusFileSink` | sink | `opus` |")]
 #![cfg_attr(
     feature = "resampling",
     doc = "| [`ResampledStream`] | source adapter | `resampling` |"
@@ -169,7 +173,7 @@ pub mod devices;
 /// Error types.
 pub mod error;
 /// Files of any supported type.
-#[cfg(any(feature = "wav", feature = "flac", feature = "aiff"))]
+#[cfg(any(feature = "wav", feature = "flac", feature = "aiff", feature = "opus"))]
 pub mod file;
 /// IIR filters that keep their state between chunks.
 #[cfg(feature = "filter")]
@@ -198,9 +202,9 @@ pub(crate) mod device;
 pub(crate) mod ring;
 
 pub use error::{StreamingError, StreamingResult};
-#[cfg(any(feature = "wav", feature = "flac"))]
+#[cfg(any(feature = "wav", feature = "flac", feature = "opus"))]
 pub use file::FileSink;
-#[cfg(any(feature = "wav", feature = "flac", feature = "aiff"))]
+#[cfg(any(feature = "wav", feature = "flac", feature = "aiff", feature = "opus"))]
 pub use file::{FileStream, open};
 pub use format::AudioFormat;
 pub use sinks::Tee;
@@ -216,12 +220,16 @@ pub use filter::{ChunkFilter, Filtered};
 pub use resample::ResampledStream;
 #[cfg(feature = "flac")]
 pub use sinks::FlacFileSink;
+#[cfg(feature = "opus")]
+pub use sinks::OpusFileSink;
 #[cfg(feature = "wav")]
 pub use sinks::{WavFileSink, WavPipeSink};
 #[cfg(feature = "aiff")]
 pub use sources::AiffFileStream;
 #[cfg(feature = "flac")]
 pub use sources::FlacFileStream;
+#[cfg(feature = "opus")]
+pub use sources::OpusFileStream;
 #[cfg(feature = "wav")]
 pub use sources::WavFileStream;
 

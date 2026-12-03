@@ -45,7 +45,7 @@ impl AudioFormat {
     }
 
     /// The channel count as file writers take it.
-    #[cfg(any(feature = "wav", feature = "flac"))]
+    #[cfg(any(feature = "wav", feature = "flac", feature = "opus"))]
     pub(crate) fn channels_u16(&self) -> StreamingResult<u16> {
         u16::try_from(self.channels.get())
             .map_err(|_| StreamingError::Unsupported(format!("{} channels", self.channels)))

@@ -11,6 +11,9 @@ pub mod flac;
 pub mod generator;
 /// Audio in memory.
 pub mod memory;
+#[cfg(feature = "opus")]
+/// Ogg Opus.
+pub mod opus;
 #[cfg(feature = "wav")]
 /// WAV.
 pub mod wav;
@@ -23,11 +26,13 @@ pub use device::DeviceCapture;
 pub use flac::FlacFileStream;
 pub use generator::Generator;
 pub use memory::MemoryStream;
+#[cfg(feature = "opus")]
+pub use opus::OpusFileStream;
 #[cfg(feature = "wav")]
 pub use wav::WavFileStream;
 
 /// The format a file's header gives, or an error if it gives a rate or channel count of zero.
-#[cfg(any(feature = "wav", feature = "flac", feature = "aiff"))]
+#[cfg(any(feature = "wav", feature = "flac", feature = "aiff", feature = "opus"))]
 fn file_format(
     sample_rate: u32,
     channels: u16,

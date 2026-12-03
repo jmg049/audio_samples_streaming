@@ -244,14 +244,16 @@ fn main() -> StreamingResult<()> {
 | `WavFileStream`    | Reads WAV                                | `wav`        |
 | `FlacFileStream`   | Reads FLAC                               | `flac`       |
 | `AiffFileStream`   | Reads AIFF and AIFF-C                    | `aiff`       |
+| `OpusFileStream`   | Reads Ogg Opus, always at 48 kHz         | `opus`       |
 | `DeviceCapture`    | Records from an input device (`f32`)     | `device`     |
 | `ResampledStream`  | Converts a source's sample rate          | `resampling` |
 | `Filtered`         | Runs a source through an IIR filter      | `filter`     |
 | `Tee`              | Writes each chunk to several sinks       |              |
-| `FileSink`         | Writes WAV or FLAC                       | `wav`, `flac` |
+| `FileSink`         | Writes WAV, FLAC or Ogg Opus             | `wav`, `flac`, `opus` |
 | `WavFileSink`      | Writes WAV in a chosen sample type       | `wav`        |
 | `WavPipeSink`      | Writes WAV to a pipe, standard output or socket | `wav` |
 | `FlacFileSink`     | Writes FLAC, 16 or 24 bits               | `flac`       |
+| `OpusFileSink`     | Writes Ogg Opus from 48 kHz audio; resample other rates first | `opus` |
 | `DevicePlayback`   | Plays to an output device (`f32`)        | `device`     |
 | `RodioSource`      | Gives a source (`f32`) to rodio          | `rodio`      |
 | `AsyncAudioStream` | Makes a source a `futures_core::Stream`  | `async`      |
@@ -295,6 +297,7 @@ as standard input or a socket, and `WavPipeSink` writes WAV to one that is only 
 | `resampling` | `resample`, `ResampledStream`             |
 | `filter` | `filter`, `Filtered`, `ChunkFilter`           |
 | `aiff`   | `AiffFileStream`                              |
+| `opus`   | `OpusFileStream`, `OpusFileSink`              |
 | `device` | `DeviceCapture`, `DevicePlayback`, `AudioDevice`, through cpal |
 | `rodio`  | `RodioSource`                                 |
 | `async`  | `AsyncAudioStream`, `AsyncAudioSink`          |

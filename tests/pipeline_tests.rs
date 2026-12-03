@@ -100,8 +100,8 @@ fn flac_source_streams_incrementally_and_matches_full_decode() {
     let expected = audio_samples_io::read::<_, f32>(&input).expect("full decode");
 
     let mut source = FlacFileStream::<_, f32>::open(&input).expect("open flac stream");
-    assert_eq!(source.sample_rate(), SAMPLE_RATE);
-    assert_eq!(source.channels(), 2);
+    assert_eq!(source.sample_rate().get(), SAMPLE_RATE);
+    assert_eq!(source.num_channels().get(), 2);
     assert_eq!(source.total_frames(), FRAMES);
 
     // Accumulate every chunk the source produces. Note: file sources shrink the
@@ -286,4 +286,41 @@ fn a_long_file_by_path_keeps_its_channels() {
     let got = source.read_to_end().expect("read");
     std::fs::remove_file(&path).ok();
     assert_eq!(flat_samples(&got), flat_samples(&signal));
+}
+
+#[test]
+fn file_sources_report_rate_and_channels_like_core() {
+    let signal = stereo_signal();
+    let wav = tmp("ass_accessors.wav");
+    let flac = tmp("ass_accessors.flac");
+    audio_samples_io::write(&wav, &signal).expect("write wav");
+    audio_samples_io::write(&flac, &signal).expect("write flac");
+
+    let wav_source = WavFileStream::<_, f32>::open(&wav).expect("open wav");
+    let flac_source = FlacFileStream::<_, f32>::open(&flac).expect("open flac");
+    let any_source = audio_samples_streaming::open(&flac).expect("open any");
+
+    for (rate, channels, format) in [
+        (
+            wav_source.sample_rate(),
+            wav_source.num_channels(),
+            wav_source.format(),
+        ),
+        (
+            flac_source.sample_rate(),
+            flac_source.num_channels(),
+            flac_source.format(),
+        ),
+        (
+            any_source.sample_rate(),
+            any_source.num_channels(),
+            any_source.format(),
+        ),
+    ] {
+        assert_eq!(
+            (rate, channels),
+            (signal.sample_rate(), signal.num_channels())
+        );
+        assert_eq!((rate, channels), (format.sample_rate, format.channels));
+    }
 }

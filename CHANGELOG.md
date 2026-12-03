@@ -17,7 +17,7 @@ All notable changes to this project will be documented in this file.
 - `open` and `FileStream` read any enabled file type; `FileSink` writes WAV or FLAC by extension
 - `AudioStream` has `process`, `take`, `resample`, `save`, `play`, `play_on`, `write_to`, `read_to_end`, `for_each_chunk` and `buffer`
 - `AudioFormat`, and `DevicePlayback::format`
-- `RodioSource::with_chunk`; `FlacFileStream::num_channels`
+- `RodioSource::with_chunk`
 - `FlacFileSink` writes FLAC in chunks
 - `ResampledStream` (`resampling` feature) converts a source to another sample rate
 - `AudioDevice` lists and finds devices; `DeviceCapture::open` and `DevicePlayback::open` take `DeviceOptions` with a sample rate, channel count and latency
@@ -28,6 +28,7 @@ All notable changes to this project will be documented in this file.
 - `StreamingError::Device`, `DeviceStalled` and `DevicePaused` (`device` feature)
 
 ### Changed
+- Breaking: `WavFileStream`, `FlacFileStream` and `AiffFileStream` return `NonZeroU32` from `sample_rate` and `num_channels`, as `AudioSamples` does
 - Breaking: `AsyncAudioStream` reads on its own thread and yields `AudioChunk`s. It blocked the thread that polled it and yielded frame counts. `new` returns a `Result`, its type parameter is the sample type, and `buffer` is gone
 - Breaking: an `AudioStream` implements `format`, its sample rate and channel count
 - Breaking: `StreamingError` is `#[non_exhaustive]`, and device errors are `Device` instead of `Parameter`

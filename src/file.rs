@@ -4,6 +4,7 @@ use std::fs::File;
 use std::io::BufReader;
 #[cfg(any(feature = "wav", feature = "flac"))]
 use std::io::BufWriter;
+use std::num::NonZeroU32;
 use std::path::Path;
 
 use audio_samples::AudioSamples;
@@ -75,6 +76,16 @@ impl<T: StandardSample + 'static> FileStream<T> {
             }
         };
         Ok(Self(reader))
+    }
+
+    /// Sample rate of the file in Hz. The same as `format().sample_rate`.
+    pub fn sample_rate(&self) -> NonZeroU32 {
+        self.format().sample_rate
+    }
+
+    /// Number of channels in the file. The same as `format().channels`.
+    pub fn num_channels(&self) -> NonZeroU32 {
+        self.format().channels
     }
 
     /// Total frames in the file.

@@ -1,6 +1,7 @@
 use std::fs::File;
 use std::io::BufReader;
 use std::marker::PhantomData;
+use std::num::NonZeroU32;
 use std::path::Path;
 
 use audio_samples::AudioSamples;
@@ -43,19 +44,14 @@ impl<R: ReadSeek, T: StandardSample> FlacFileStream<R, T> {
         })
     }
 
-    /// Sample rate of the file in Hz.
-    pub fn sample_rate(&self) -> u32 {
-        AudioStreamReader::sample_rate(&self.inner)
+    /// Sample rate of the file in Hz. The same as `format().sample_rate`.
+    pub fn sample_rate(&self) -> NonZeroU32 {
+        self.format.sample_rate
     }
 
-    /// Number of channels in the file.
-    pub fn channels(&self) -> u16 {
-        AudioStreamReader::num_channels(&self.inner)
-    }
-
-    /// Number of channels in the file, as for the other file sources.
-    pub fn num_channels(&self) -> u16 {
-        self.channels()
+    /// Number of channels in the file. The same as `format().channels`.
+    pub fn num_channels(&self) -> NonZeroU32 {
+        self.format.channels
     }
 
     /// Total frames in the file.

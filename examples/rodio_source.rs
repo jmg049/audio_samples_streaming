@@ -7,7 +7,7 @@
 /// Usage: cargo run --example rodio_source --features rodio -- input.wav
 #[cfg(feature = "rodio")]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    use std::num::{NonZeroU32, NonZeroUsize};
+    use std::num::NonZeroUsize;
 
     use audio_samples::AudioSamples;
     use audio_samples_streaming::{RodioSource, WavFileStream};
@@ -30,9 +30,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     let buffer = AudioSamples::<f32>::zeros_multi_channel(
-        NonZeroU32::new(channels as u32).unwrap(),
+        channels,
         NonZeroUsize::new(CHUNK_FRAMES).unwrap(),
-        NonZeroU32::new(sample_rate).unwrap(),
+        sample_rate,
     );
 
     let rodio_source = RodioSource::new(source, buffer);

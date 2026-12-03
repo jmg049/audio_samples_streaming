@@ -1,6 +1,7 @@
 use std::fs::File;
 use std::io::BufReader;
 use std::marker::PhantomData;
+use std::num::NonZeroU32;
 use std::path::Path;
 
 use audio_samples::AudioSamples;
@@ -43,14 +44,14 @@ impl<R: ReadSeek, T: StandardSample> AiffFileStream<R, T> {
         })
     }
 
-    /// Sample rate of the underlying file in Hz.
-    pub fn sample_rate(&self) -> u32 {
-        self.inner.sample_rate()
+    /// Sample rate of the file in Hz. The same as `format().sample_rate`.
+    pub fn sample_rate(&self) -> NonZeroU32 {
+        self.format.sample_rate
     }
 
-    /// Number of channels in the underlying file.
-    pub fn num_channels(&self) -> u16 {
-        self.inner.num_channels()
+    /// Number of channels in the file. The same as `format().channels`.
+    pub fn num_channels(&self) -> NonZeroU32 {
+        self.format.channels
     }
 
     /// Seek to a specific frame position within the file.

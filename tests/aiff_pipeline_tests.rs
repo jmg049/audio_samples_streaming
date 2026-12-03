@@ -55,8 +55,8 @@ fn aiff_source_streams_incrementally_and_matches_full_decode() {
     let expected = audio_samples_io::read::<_, f32>(&input).expect("full decode");
 
     let mut source = AiffFileStream::<_, f32>::open(&input).expect("open aiff stream");
-    assert_eq!(source.sample_rate(), SAMPLE_RATE);
-    assert_eq!(source.num_channels(), 2);
+    assert_eq!(source.sample_rate().get(), SAMPLE_RATE);
+    assert_eq!(source.num_channels().get(), 2);
     assert_eq!(source.total_frames(), FRAMES);
 
     let mut got: Vec<Vec<f32>> = vec![Vec::new(); 2];

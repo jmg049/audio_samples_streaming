@@ -10,7 +10,7 @@ use audio_samples_io::WriteSeek;
 use audio_samples_io::error::AudioIOError;
 use audio_samples_io::traits::AudioStreamWrite;
 use audio_samples_io::traits::AudioStreamWriter;
-use audio_samples_io::wav::{StreamedWavWriter, WavSink};
+use audio_samples_io::wav::{StreamedWavWriter, WavMetadata, WavSink};
 
 use crate::error::{StreamingError, StreamingResult};
 use crate::format::AudioFormat;
@@ -84,6 +84,34 @@ impl<W: WriteSeek, T: StandardSample> WavFileSink<W, T> {
     /// Total frames written so far.
     pub fn frames_written(&self) -> usize {
         self.inner.frames_written()
+    }
+
+    /// Set the LIST/INFO tags and cue points that [`finalize`](AudioSink::finalize) writes
+    /// after the audio. Call it at any time before `finalize`; it replaces metadata set before.
+    /// An empty [`WavMetadata`] writes nothing.
+    ///
+    /// ```
+    /// use audio_samples_io::wav::WavMetadata;
+    /// use audio_samples_io::wav::list_info::InfoMetadata;
+    /// use audio_samples_streaming::{AudioFormat, AudioStream, Generator, WavFileSink};
+    /// use std::io::Cursor;
+    /// use std::time::Duration;
+    ///
+    /// let tone = Generator::<f32, _>::sine(AudioFormat::new(8_000, 1)?, 440.0, 0.5)
+    ///     .take(Duration::from_millis(100));
+    /// let mut sink = WavFileSink::<_, f32>::new_f32(Cursor::new(Vec::new()), 1, 8_000)?;
+    /// sink.set_metadata(&WavMetadata {
+    ///     info: Some(InfoMetadata { title: Some("Tone".into()), ..Default::default() }),
+    ///     ..Default::default()
+    /// })?;
+    /// tone.write_to(sink)?;
+    /// # Ok::<(), audio_samples_streaming::StreamingError>(())
+    /// ```
+    ///
+    /// # Errors
+    /// The sink is already finalized.
+    pub fn set_metadata(&mut self, metadata: &WavMetadata) -> Result<(), AudioIOError> {
+        self.inner.set_metadata(metadata)
     }
 }
 
@@ -215,15 +243,32 @@ impl<W: Write, T: StandardSample + 'static> WavPipeSink<W, T> {
     /// # Errors
     /// WAV cannot hold `T` or the channel count, or writing the header fails.
     pub fn new(writer: W, format: AudioFormat, frames: Option<usize>) -> StreamingResult<Self> {
+        Self::with_metadata(writer, format, frames, &WavMetadata::default())
+    }
+
+    /// Like [`new`](Self::new), and [`finalize`](AudioSink::finalize) writes `metadata`
+    /// (LIST/INFO tags, cue points) after the audio. Metadata needs a known length: without
+    /// one, readers would take the metadata for more audio. An empty [`WavMetadata`] is the
+    /// same as `new`.
+    ///
+    /// # Errors
+    /// As for `new`, and `metadata` is not empty while `frames` is `None`.
+    pub fn with_metadata(
+        writer: W,
+        format: AudioFormat,
+        frames: Option<usize>,
+        metadata: &WavMetadata,
+    ) -> StreamingResult<Self> {
         let sample_type = ValidatedSampleType::try_from(T::SAMPLE_TYPE)
             .map_err(|_| StreamingError::Unsupported("sample type in WAV".into()))?;
         let sample_rate = format.sample_rate.get();
-        let inner = WavSink::new(
+        let inner = WavSink::with_metadata(
             writer,
             format.channels_u16()?,
             sample_rate,
             sample_type,
             frames,
+            metadata,
         )?;
         Ok(Self {
             inner,

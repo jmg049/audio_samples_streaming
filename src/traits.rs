@@ -276,7 +276,7 @@ pub trait AudioStream {
 }
 
 /// Frames moved at a time when the caller does not say.
-const CHUNK: NonZeroUsize = NonZeroUsize::new(4096).unwrap();
+const CHUNK: NonZeroUsize = NonZeroUsize::MIN.saturating_add(4095);
 
 /// Lets a source be used by an adapter and kept.
 impl<S: AudioStream + ?Sized> AudioStream for &mut S {

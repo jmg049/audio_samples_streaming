@@ -15,7 +15,7 @@ use crate::error::{StreamingError, StreamingResult};
 use crate::stop::StopHandle;
 use crate::traits::AudioSink;
 
-const QUEUE: NonZeroUsize = NonZeroUsize::new(2).unwrap();
+const QUEUE: NonZeroUsize = NonZeroUsize::MIN.saturating_add(1);
 
 struct State<T: StandardSample + 'static> {
     queue: VecDeque<AudioChunk<T>>,

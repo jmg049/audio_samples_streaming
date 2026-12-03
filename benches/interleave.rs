@@ -7,6 +7,15 @@ use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 
 const SAMPLE_RATE: u32 = 48_000;
 
+// The channel count, sample rate and frame count as non-zero values.
+fn dims(frames: usize, channels: usize) -> Option<(NonZeroU32, NonZeroU32, NonZeroUsize)> {
+    Some((
+        NonZeroU32::new(u32::try_from(channels).ok()?)?,
+        NonZeroU32::new(SAMPLE_RATE)?,
+        NonZeroUsize::new(frames)?,
+    ))
+}
+
 fn fast_criterion() -> Criterion {
     Criterion::default()
         .warm_up_time(Duration::from_millis(200))
@@ -19,9 +28,9 @@ fn bench_planar_to_interleaved(c: &mut Criterion) {
 
     for &(frames, channels) in &[(512usize, 2usize), (1024, 2), (512, 6), (1024, 6)] {
         let samples = frames * channels;
-        let channels_nz = NonZeroU32::new(channels as u32).unwrap();
-        let sample_rate = NonZeroU32::new(SAMPLE_RATE).unwrap();
-        let frames_nz = NonZeroUsize::new(frames).unwrap();
+        let Some((channels_nz, sample_rate, frames_nz)) = dims(frames, channels) else {
+            continue;
+        };
         let buffer = AudioSamples::<f32>::zeros_multi_channel(channels_nz, frames_nz, sample_rate);
         let label = format!("{frames}f_{channels}ch");
 
@@ -29,7 +38,9 @@ fn bench_planar_to_interleaved(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::new("ch_major", &label), &(), |b, _| {
             let mut out = vec![0f32; samples];
             b.iter(|| {
-                let arr = buffer.as_multi_channel().unwrap();
+                let Some(arr) = buffer.as_multi_channel() else {
+                    return;
+                };
                 for ch in 0..channels {
                     for frame in 0..frames {
                         out[frame * channels + ch] = arr[[ch, frame]];
@@ -43,7 +54,9 @@ fn bench_planar_to_interleaved(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::new("frame_major", &label), &(), |b, _| {
             let mut out = vec![0f32; samples];
             b.iter(|| {
-                let arr = buffer.as_multi_channel().unwrap();
+                let Some(arr) = buffer.as_multi_channel() else {
+                    return;
+                };
                 for frame in 0..frames {
                     for ch in 0..channels {
                         out[frame * channels + ch] = arr[[ch, frame]];
@@ -62,19 +75,20 @@ fn bench_interleaved_to_planar(c: &mut Criterion) {
 
     for &(frames, channels) in &[(512usize, 2usize), (1024, 2), (512, 6), (1024, 6)] {
         let samples = frames * channels;
-        let channels_nz = NonZeroU32::new(channels as u32).unwrap();
-        let sample_rate = NonZeroU32::new(SAMPLE_RATE).unwrap();
-        let frames_nz = NonZeroUsize::new(frames).unwrap();
+        let Some((channels_nz, sample_rate, frames_nz)) = dims(frames, channels) else {
+            continue;
+        };
         let input: Vec<f32> = (0..samples).map(|i| i as f32 / samples as f32).collect();
         let label = format!("{frames}f_{channels}ch");
 
         // Old: alloc new Vec + AudioSamples every call.
         group.bench_with_input(BenchmarkId::new("alloc_from_vec", &label), &(), |b, _| {
             b.iter(|| {
-                let nev = non_empty_slice::NonEmptyVec::try_from(input.clone()).unwrap();
+                let Ok(nev) = non_empty_slice::NonEmptyVec::try_from(input.clone()) else {
+                    return None;
+                };
                 let audio =
-                    AudioSamples::<f32>::from_interleaved_vec(nev, channels_nz, sample_rate)
-                        .unwrap();
+                    AudioSamples::<f32>::from_interleaved_vec(nev, channels_nz, sample_rate).ok();
                 black_box(audio)
             })
         });
@@ -84,8 +98,12 @@ fn bench_interleaved_to_planar(c: &mut Criterion) {
             let mut buf =
                 AudioSamples::<f32>::zeros_multi_channel(channels_nz, frames_nz, sample_rate);
             b.iter(|| {
-                let multi = buf.as_multi_channel_mut().unwrap();
-                let flat = multi.as_slice_mut().unwrap();
+                let Some(multi) = buf.as_multi_channel_mut() else {
+                    return;
+                };
+                let Some(flat) = multi.as_slice_mut() else {
+                    return;
+                };
                 for (idx, &s) in input.iter().enumerate() {
                     let ch = idx % channels;
                     let frame = idx / channels;
@@ -103,8 +121,12 @@ fn bench_interleaved_to_planar(c: &mut Criterion) {
                 let mut buf =
                     AudioSamples::<f32>::zeros_multi_channel(channels_nz, frames_nz, sample_rate);
                 b.iter(|| {
-                    let multi = buf.as_multi_channel_mut().unwrap();
-                    let flat = multi.as_slice_mut().unwrap();
+                    let Some(multi) = buf.as_multi_channel_mut() else {
+                        return;
+                    };
+                    let Some(flat) = multi.as_slice_mut() else {
+                        return;
+                    };
                     for frame in 0..frames {
                         for ch in 0..channels {
                             flat[ch * frames + frame] = input[frame * channels + ch];

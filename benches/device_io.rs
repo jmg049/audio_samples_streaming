@@ -15,15 +15,24 @@ fn fast_criterion() -> Criterion {
 
 const SAMPLE_RATE: u32 = 48_000;
 
+// The channel count, sample rate and frame count as non-zero values.
+fn dims(frames: usize, channels: usize) -> Option<(NonZeroU32, NonZeroU32, NonZeroUsize)> {
+    Some((
+        NonZeroU32::new(u32::try_from(channels).ok()?)?,
+        NonZeroU32::new(SAMPLE_RATE)?,
+        NonZeroUsize::new(frames)?,
+    ))
+}
+
 // Benchmark fill_chunk patterns across common chunk sizes and channel counts.
 fn bench_fill_chunk(c: &mut Criterion) {
     let mut group = c.benchmark_group("fill_chunk");
 
     for &(frames, channels) in &[(512usize, 1usize), (512, 2), (1024, 2), (512, 6)] {
         let samples = frames * channels;
-        let channels_nz = NonZeroU32::new(channels as u32).unwrap();
-        let sample_rate = NonZeroU32::new(SAMPLE_RATE).unwrap();
-        let frames_nz = NonZeroUsize::new(frames).unwrap();
+        let Some((channels_nz, sample_rate, frames_nz)) = dims(frames, channels) else {
+            continue;
+        };
 
         // Synthetic interleaved input, same as what the cpal callback writes.
         let input: Vec<f32> = (0..samples).map(|i| i as f32 / samples as f32).collect();
@@ -35,10 +44,11 @@ fn bench_fill_chunk(c: &mut Criterion) {
             b.iter(|| {
                 let mut interleaved: Vec<f32> = Vec::with_capacity(samples);
                 interleaved.extend_from_slice(&input);
-                let nev = NonEmptyVec::try_from(interleaved).unwrap();
+                let Ok(nev) = NonEmptyVec::try_from(interleaved) else {
+                    return None;
+                };
                 let audio =
-                    AudioSamples::<f32>::from_interleaved_vec(nev, channels_nz, sample_rate)
-                        .unwrap();
+                    AudioSamples::<f32>::from_interleaved_vec(nev, channels_nz, sample_rate).ok();
                 black_box(audio)
             })
         });
@@ -51,8 +61,12 @@ fn bench_fill_chunk(c: &mut Criterion) {
                 let mut buffer =
                     AudioSamples::<f32>::zeros_multi_channel(channels_nz, frames_nz, sample_rate);
                 b.iter(|| {
-                    let multi = buffer.as_multi_channel_mut().unwrap();
-                    let flat = multi.as_slice_mut().unwrap();
+                    let Some(multi) = buffer.as_multi_channel_mut() else {
+                        return;
+                    };
+                    let Some(flat) = multi.as_slice_mut() else {
+                        return;
+                    };
                     for (idx, &sample) in input.iter().enumerate() {
                         let ch = idx % channels;
                         let frame = idx / channels;
@@ -73,9 +87,9 @@ fn bench_write_chunk(c: &mut Criterion) {
 
     for &(frames, channels) in &[(512usize, 1usize), (512, 2), (1024, 2), (512, 6)] {
         let samples = frames * channels;
-        let channels_nz = NonZeroU32::new(channels as u32).unwrap();
-        let sample_rate = NonZeroU32::new(SAMPLE_RATE).unwrap();
-        let frames_nz = NonZeroUsize::new(frames).unwrap();
+        let Some((channels_nz, sample_rate, frames_nz)) = dims(frames, channels) else {
+            continue;
+        };
 
         let buffer = AudioSamples::<f32>::zeros_multi_channel(channels_nz, frames_nz, sample_rate);
         let label = format!("{frames}f_{channels}ch");
@@ -85,7 +99,9 @@ fn bench_write_chunk(c: &mut Criterion) {
             b.iter_batched(
                 || rtrb::RingBuffer::<f32>::new(samples * 2),
                 |(mut prod, cons)| {
-                    let arr = buffer.as_multi_channel().unwrap();
+                    let Some(arr) = buffer.as_multi_channel() else {
+                        return black_box(cons);
+                    };
                     let mut interleaved: Vec<f32> = vec![0f32; samples];
                     for ch in 0..channels {
                         for frame in 0..frames {
@@ -107,7 +123,9 @@ fn bench_write_chunk(c: &mut Criterion) {
             b.iter_batched(
                 || rtrb::RingBuffer::<f32>::new(samples * 2),
                 |(mut prod, cons)| {
-                    let arr = buffer.as_multi_channel().unwrap();
+                    let Some(arr) = buffer.as_multi_channel() else {
+                        return black_box(cons);
+                    };
                     interleaved.clear();
                     interleaved.resize(samples, 0.0);
                     for ch in 0..channels {
@@ -115,9 +133,9 @@ fn bench_write_chunk(c: &mut Criterion) {
                             interleaved[frame * channels + ch] = arr[[ch, frame]];
                         }
                     }
-                    prod.write_chunk_uninit(samples)
-                        .expect("ring buffer sized to hold full chunk")
-                        .fill_from_iter(interleaved.iter().copied());
+                    if let Ok(slots) = prod.write_chunk_uninit(samples) {
+                        slots.fill_from_iter(interleaved.iter().copied());
+                    }
                     black_box(cons)
                 },
                 BatchSize::SmallInput,
@@ -198,7 +216,9 @@ fn bench_read_chunk(c: &mut Criterion) {
                 },
                 |(_prod, mut cons)| {
                     let mut out = vec![0f32; samples];
-                    let chunk = cons.read_chunk(samples).unwrap();
+                    let Ok(chunk) = cons.read_chunk(samples) else {
+                        return black_box(out);
+                    };
                     let (s1, s2) = chunk.as_slices();
                     let mid = s1.len();
                     out[..mid].copy_from_slice(s1);

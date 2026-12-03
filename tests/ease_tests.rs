@@ -1,5 +1,13 @@
 //! The short forms: opening, chaining, saving and reading.
-
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented,
+    reason = "tests may unwrap and panic"
+)]
 #![cfg(all(
     feature = "wav",
     feature = "flac",

@@ -3,7 +3,15 @@
 //! The frame counts are deliberately *not* multiples of the chunk size: the
 //! final partial chunk is where stale buffer contents would leak into the
 //! output if the pipeline wrote whole buffers unconditionally.
-
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented,
+    reason = "tests may unwrap and panic"
+)]
 #![cfg(all(feature = "wav", feature = "flac"))]
 
 use std::num::{NonZeroU32, NonZeroUsize};

@@ -11,7 +11,7 @@ use crate::stop::StopHandle;
 use crate::traits::AudioStream;
 
 /// Frames read from the inner source at a time.
-const INPUT_FRAMES: NonZeroUsize = NonZeroUsize::new(1024).unwrap();
+const INPUT_FRAMES: NonZeroUsize = NonZeroUsize::MIN.saturating_add(1023);
 
 /// An [`AudioStream`] that converts another source to a different sample rate.
 ///

@@ -176,15 +176,15 @@ fn main() -> StreamingResult<()> {
 ```rust,no_run
 use audio_samples::nzu;
 use audio_samples_streaming::pipeline::Run;
-use audio_samples_streaming::{AudioStream, DeviceCapture, FileSink, StreamingResult};
+use audio_samples_streaming::{AudioStream, DeviceCapture, FileSink};
 use std::time::Duration;
 
-fn main() -> StreamingResult<()> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut mic = DeviceCapture::from_default_input(None)?;
     let sink = FileSink::create("recording.wav", mic.format())?;
     let mut buffer = mic.buffer(nzu!(1024));
     // The device's own handle also wakes it while it waits for audio.
-    let stop = mic.stop_handle().unwrap();
+    let stop = mic.stop_handle().ok_or("the microphone has no stop handle")?;
     // Give `stop` to another thread, a button or a Ctrl-C handler, and call `stop.stop()`.
     let summary = Run::new()
         .stop(stop)

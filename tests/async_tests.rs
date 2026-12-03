@@ -1,6 +1,14 @@
 //! The async adapters never block the polling thread and lose nothing. A source or sink that
 //! waits at a gate takes the place of a slow device.
-
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented,
+    reason = "tests may unwrap and panic"
+)]
 #![cfg(all(feature = "async", feature = "wav"))]
 
 use std::io::Cursor;

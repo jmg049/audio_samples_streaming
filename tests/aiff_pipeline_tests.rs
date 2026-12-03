@@ -1,5 +1,13 @@
 //! AIFF source integration tests, mirroring `pipeline_tests.rs`'s FLAC coverage.
-
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented,
+    reason = "tests may unwrap and panic"
+)]
 #![cfg(all(feature = "aiff", feature = "wav"))]
 
 use std::num::{NonZeroU32, NonZeroUsize};

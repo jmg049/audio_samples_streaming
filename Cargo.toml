@@ -20,6 +20,12 @@ rustdoc-args = ["--cfg", "docsrs"]
 
 [lints.clippy]
 result_large_err = "allow"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unreachable = "deny"
+todo = "deny"
+unimplemented = "deny"
 
 [dependencies]
 audio_samples = { version = "3.0.0", features = ["fixed-size-audio"] }

@@ -1,5 +1,14 @@
 //! A buffer that a source fills short, or that an adapter shortens, keeps its allocation
 //! while the pipeline runs.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented,
+    reason = "tests may unwrap and panic"
+)]
 
 use std::cell::RefCell;
 use std::num::NonZeroUsize;

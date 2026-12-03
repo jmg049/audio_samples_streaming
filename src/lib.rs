@@ -147,21 +147,20 @@
 //!
 //! ```no_run
 //! # #[cfg(feature = "device")] {
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! use std::time::Duration;
 //! use audio_samples_streaming::{DeviceCapture, DevicePlayback};
 //!
-//! let capture  = DeviceCapture::from_default_input(Some(Duration::from_millis(5))).unwrap();
-//! let playback = DevicePlayback::from_default_output(Some(Duration::from_millis(5))).unwrap();
+//! let capture  = DeviceCapture::from_default_input(Some(Duration::from_millis(5)))?;
+//! let playback = DevicePlayback::from_default_output(Some(Duration::from_millis(5)))?;
 //!
 //! println!("Capture:  {} Hz  {} ch", capture.sample_rate(), capture.channels());
 //! println!("Playback: {} Hz  {} ch", playback.sample_rate(), playback.channels());
+//! # Ok(())
+//! # }
 //! # }
 //! ```
 
-#![cfg_attr(
-    not(test),
-    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
-)]
 #![deny(clippy::undocumented_unsafe_blocks)]
 #![warn(missing_docs)]
 

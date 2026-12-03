@@ -1,5 +1,13 @@
 //! Sources that cannot seek and WAV output that does not seek.
-
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented,
+    reason = "tests may unwrap and panic"
+)]
 #![cfg(all(feature = "wav", feature = "flac", feature = "aiff"))]
 
 use std::io::{Read, Write};

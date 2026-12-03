@@ -1,5 +1,13 @@
 //! Filtering chunk by chunk gives the same audio as filtering the whole signal.
-
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented,
+    reason = "tests may unwrap and panic"
+)]
 #![cfg(feature = "filter")]
 
 use std::num::NonZeroUsize;

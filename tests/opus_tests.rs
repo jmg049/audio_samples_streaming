@@ -1,5 +1,13 @@
 //! Ogg Opus sources and sinks.
-
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented,
+    reason = "tests may unwrap and panic"
+)]
 #![cfg(feature = "opus")]
 
 use std::io::Cursor;

@@ -1,5 +1,13 @@
 //! LIST/INFO tags and cue points written by the WAV sinks.
-
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented,
+    reason = "tests may unwrap and panic"
+)]
 #![cfg(feature = "wav")]
 
 use std::io::Cursor;

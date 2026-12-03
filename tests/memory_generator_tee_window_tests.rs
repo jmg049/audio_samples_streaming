@@ -1,4 +1,13 @@
 //! In-memory and generated sources, the tee sink and overlapping windows.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented,
+    reason = "tests may unwrap and panic"
+)]
 
 use std::cell::RefCell;
 use std::num::NonZeroUsize;

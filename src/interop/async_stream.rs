@@ -20,7 +20,7 @@ use crate::traits::AudioStream;
 
 /// Chunks read ahead, unless the caller says. Fewer thread switches than with a short queue, and
 /// no delay: a live source is read ahead only by what has already arrived.
-const QUEUE: NonZeroUsize = NonZeroUsize::new(8).unwrap();
+const QUEUE: NonZeroUsize = NonZeroUsize::MIN.saturating_add(7);
 
 struct State<T: StandardSample + 'static> {
     queue: VecDeque<StreamingResult<AudioChunk<T>>>,

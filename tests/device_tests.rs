@@ -1,5 +1,13 @@
 //! Device tests that run where ALSA's `null` device is present, and pass elsewhere.
-
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented,
+    reason = "tests may unwrap and panic"
+)]
 #![cfg(all(feature = "device", target_os = "linux"))]
 
 use std::num::{NonZeroU32, NonZeroUsize};

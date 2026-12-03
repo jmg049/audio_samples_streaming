@@ -7,12 +7,8 @@
 /// Usage: cargo run --example device_passthrough --features device
 #[cfg(feature = "device")]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    use std::num::{NonZeroU32, NonZeroUsize};
-
-    use audio_samples::AudioSamples;
+    use audio_samples::nzu;
     use audio_samples_streaming::{AudioSink, AudioStream, DeviceCapture, DevicePlayback};
-
-    const CHUNK_FRAMES: usize = 1024;
 
     println!("Opening devices...");
     let mut source = DeviceCapture::from_default_input(Some(std::time::Duration::from_millis(5)))?;
@@ -24,11 +20,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("Input:  {sample_rate} Hz  {channels} ch");
     println!("Output: {} Hz  {} ch", sink.sample_rate(), sink.channels());
 
-    let mut buffer = AudioSamples::<f32>::zeros_multi_channel(
-        NonZeroU32::new(channels as u32).unwrap(),
-        NonZeroUsize::new(CHUNK_FRAMES).unwrap(),
-        NonZeroU32::new(sample_rate).unwrap(),
-    );
+    let mut buffer = source.buffer(nzu!(1024));
 
     println!("Passthrough active — Ctrl-C to stop.");
 

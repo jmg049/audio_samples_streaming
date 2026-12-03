@@ -7,17 +7,13 @@
 /// Usage: cargo run --example rodio_source --features rodio -- input.wav
 #[cfg(feature = "rodio")]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    use std::num::NonZeroUsize;
-
-    use audio_samples::AudioSamples;
-    use audio_samples_streaming::{RodioSource, WavFileStream};
+    use audio_samples::nzu;
+    use audio_samples_streaming::{AudioStream, RodioSource, WavFileStream};
     use rodio::{DeviceSinkBuilder, Player};
 
     let input = std::env::args()
         .nth(1)
         .unwrap_or_else(|| "input.wav".into());
-
-    const CHUNK_FRAMES: usize = 2048;
 
     let source = WavFileStream::<_, f32>::open(&input)?;
 
@@ -31,11 +27,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .map_or_else(|| "unknown".to_string(), |n| n.to_string())
     );
 
-    let buffer = AudioSamples::<f32>::zeros_multi_channel(
-        channels,
-        NonZeroUsize::new(CHUNK_FRAMES).unwrap(),
-        sample_rate,
-    );
+    let buffer = source.buffer(nzu!(2048));
 
     let rodio_source = RodioSource::new(source, buffer);
 

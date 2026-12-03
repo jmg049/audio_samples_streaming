@@ -1,5 +1,13 @@
 //! Sources and settings that are wrong give errors, not panics or wrong audio.
-
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::todo,
+    clippy::unimplemented,
+    reason = "tests may unwrap and panic"
+)]
 #![cfg(all(feature = "wav", feature = "rodio"))]
 
 use std::io::Cursor;

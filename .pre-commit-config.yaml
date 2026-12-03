@@ -15,7 +15,7 @@ repos:
       # Every warning is an error, for each feature set CI checks.
       - id: cargo-clippy
         name: cargo clippy (every warning is an error)
-        entry: bash -c 'for f in "" wav flac aiff device rodio async resampling wav,flac,aiff,device,rodio,async,resampling; do cargo clippy --all-targets --features "$f" -- -D warnings || exit 1; done'
+        entry: bash -c 'for f in "" wav flac aiff device rodio async resampling filter wav,flac,aiff,device,rodio,async,resampling,filter; do cargo clippy --all-targets --features "$f" -- -D warnings || exit 1; done'
         language: system
         pass_filenames: false
         files: ^(src/.*\.rs|tests/.*\.rs|benches/.*\.rs|examples/.*\.rs|Cargo\.toml)$

@@ -18,7 +18,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUST_TOOLCHAIN: "1.99.1"
-  ALL_FEATURES: wav,flac,aiff,device,rodio,async,resampling
+  ALL_FEATURES: wav,flac,aiff,device,rodio,async,resampling,filter
 
 jobs:
   fmt:
@@ -48,7 +48,8 @@ jobs:
           - "rodio"
           - "async"
           - "resampling"
-          - "wav,flac,aiff,device,rodio,async,resampling"
+          - "filter"
+          - "wav,flac,aiff,device,rodio,async,resampling,filter"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

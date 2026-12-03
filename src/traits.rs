@@ -49,14 +49,48 @@ pub trait AudioStream {
 
     /// Change every chunk with `function`, which must keep its format and length.
     ///
-    /// `function` sees one chunk at a time, so an operation that needs the audio before it, such
-    /// as a filter, has to keep that itself.
+    /// `function` sees one chunk at a time, so an operation that needs the audio before it has
+    /// to keep that itself. For an IIR filter, `filter` and `ChunkFilter` do that (`filter`
+    /// feature).
     fn process<F>(self, function: F) -> Process<Self, F>
     where
         Self: Sized,
         F: FnMut(&mut AudioSamples<'static, Self::Sample>) -> StreamingResult<()>,
     {
         Process::new(self, function)
+    }
+
+    /// Run every channel through an IIR filter designed for this source's sample rate. The
+    /// filter keeps its state between chunks, so the result is the same as filtering the
+    /// whole signal at once.
+    ///
+    /// ```
+    /// # #[cfg(feature = "wav")] fn main() -> audio_samples_streaming::StreamingResult<()> {
+    /// use audio_samples::nzu;
+    /// use audio_samples::operations::types::IirFilterDesign;
+    /// use audio_samples_streaming::{AudioStream, open};
+    ///
+    /// let design = IirFilterDesign::butterworth_highpass(nzu!(2), 80.0);
+    /// # if false {
+    /// open("voice.wav")?.filter(&design)?.save("voice_no_rumble.wav")?;
+    /// # }
+    /// # Ok(())
+    /// # }
+    /// # #[cfg(not(feature = "wav"))] fn main() {}
+    /// ```
+    ///
+    /// # Errors
+    /// The design is not valid at this sample rate.
+    #[cfg(feature = "filter")]
+    fn filter(
+        self,
+        design: &audio_samples::operations::types::IirFilterDesign,
+    ) -> StreamingResult<crate::Filtered<Self>>
+    where
+        Self: Sized,
+    {
+        let filter = crate::ChunkFilter::new(design, self.format())?;
+        crate::Filtered::new(self, filter)
     }
 
     /// Stop after `duration`, or at the end if that is sooner.

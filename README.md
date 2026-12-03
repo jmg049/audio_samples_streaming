@@ -79,8 +79,24 @@ fn main() -> StreamingResult<()> {
 }
 ```
 
-`process` gives you one chunk at a time. A filter that depends on earlier audio has to
-keep that audio itself.
+`process` gives you one chunk at a time. A filter depends on the audio before each chunk,
+so use `filter` for that (the `filter` feature). It keeps each channel's state from one chunk
+to the next, so the result matches filtering the whole file at once:
+
+```rust,no_run
+use audio_samples::nzu;
+use audio_samples::operations::types::IirFilterDesign;
+use audio_samples_streaming::{AudioStream, StreamingResult, open};
+
+fn main() -> StreamingResult<()> {
+    // Remove rumble below 80 Hz.
+    let design = IirFilterDesign::butterworth_highpass(nzu!(2), 80.0);
+    open("voice.wav")?.filter(&design)?.save("voice_clean.wav")?;
+    Ok(())
+}
+```
+
+`ChunkFilter` does the same inside `process` or a loop of your own.
 
 ### Record
 
@@ -180,6 +196,7 @@ fn main() -> StreamingResult<()> {
 | `AiffFileStream`   | Reads AIFF and AIFF-C                    | `aiff`       |
 | `DeviceCapture`    | Records from an input device (`f32`)     | `device`     |
 | `ResampledStream`  | Converts a source's sample rate          | `resampling` |
+| `Filtered`         | Runs a source through an IIR filter      | `filter`     |
 | `FileSink`         | Writes WAV or FLAC                       | `wav`, `flac` |
 | `WavFileSink`      | Writes WAV in a chosen sample type       | `wav`        |
 | `FlacFileSink`     | Writes FLAC, 16 or 24 bits               | `flac`       |
@@ -223,6 +240,7 @@ value. Any type that implements `AudioStream` gets `resample`, `process`, `take`
 | `wav`    | `WavFileStream`, `WavFileSink`                |
 | `flac`   | `FlacFileStream`, `FlacFileSink`              |
 | `resampling` | `resample`, `ResampledStream`             |
+| `filter` | `filter`, `Filtered`, `ChunkFilter`           |
 | `aiff`   | `AiffFileStream`                              |
 | `device` | `DeviceCapture`, `DevicePlayback`, `AudioDevice`, through cpal |
 | `rodio`  | `RodioSource`                                 |

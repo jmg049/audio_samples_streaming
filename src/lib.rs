@@ -44,6 +44,14 @@
     not(feature = "resampling"),
     doc = "| `ResampledStream` | source adapter | `resampling` |"
 )]
+#![cfg_attr(
+    feature = "filter",
+    doc = "| [`Filtered`] | source adapter | `filter` |"
+)]
+#![cfg_attr(
+    not(feature = "filter"),
+    doc = "| `Filtered` | source adapter | `filter` |"
+)]
 #![cfg_attr(feature = "aiff", doc = "| [`AiffFileStream`] | source | `aiff` |")]
 #![cfg_attr(not(feature = "aiff"), doc = "| `AiffFileStream` | source | `aiff` |")]
 #![cfg_attr(feature = "device", doc = "| [`DeviceCapture`] | source | `device` |")]
@@ -152,6 +160,9 @@ pub mod error;
 /// Files of any supported type.
 #[cfg(any(feature = "wav", feature = "flac", feature = "aiff"))]
 pub mod file;
+/// IIR filters that keep their state between chunks.
+#[cfg(feature = "filter")]
+pub mod filter;
 /// Sample rate and channel count.
 pub mod format;
 /// Adapters for rodio and async code.
@@ -186,6 +197,8 @@ pub use traits::{AudioSink, AudioStream};
 
 #[cfg(feature = "resampling")]
 pub use audio_samples::operations::types::ResamplingQuality;
+#[cfg(feature = "filter")]
+pub use filter::{ChunkFilter, Filtered};
 #[cfg(feature = "resampling")]
 pub use resample::ResampledStream;
 #[cfg(feature = "flac")]
@@ -220,7 +233,8 @@ pub use interop::{RodioErrors, RodioSource};
     feature = "flac",
     feature = "device",
     feature = "resampling",
-    feature = "async"
+    feature = "async",
+    feature = "filter"
 ))]
 #[doc = include_str!("../README.md")]
 struct Readme;

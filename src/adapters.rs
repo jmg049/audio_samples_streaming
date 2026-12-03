@@ -126,3 +126,94 @@ where
     }
     Ok(Some(n))
 }
+
+/// Call `function` with windows of `frames` frames that start `hop` frames apart. See
+/// [`AudioStream::for_each_window`].
+pub(crate) fn for_each_window<S, F>(
+    source: &mut S,
+    frames: NonZeroUsize,
+    hop: NonZeroUsize,
+    mut function: F,
+) -> StreamingResult<usize>
+where
+    S: AudioStream,
+    S::Sample: 'static,
+    F: FnMut(&AudioSamples<'static, S::Sample>) -> StreamingResult<()>,
+{
+    if hop > frames {
+        return Err(StreamingError::Parameter(format!(
+            "a hop of {hop} frames is longer than the window, {frames}"
+        )));
+    }
+    let format = source.format();
+    let mut window = format.buffer::<S::Sample>(frames);
+    let mut read = format.buffer::<S::Sample>(hop);
+    let (size, hop) = (frames.get(), hop.get());
+    let silence = window
+        .as_slice()
+        .and_then(|s| s.first().copied())
+        .ok_or_else(|| StreamingError::Parameter("buffer not contiguous".into()))?;
+    // Frames of the window that hold audio, and whether the source has ended.
+    let (mut held, mut ended, mut windows) = (0, false, 0);
+    loop {
+        let before = held;
+        while held < size && !ended {
+            // A source may shorten the buffer; ask for no more than the window needs.
+            // `held < size`, so `want` is at least 1.
+            let want = NonZeroUsize::new((size - held).min(hop)).unwrap_or(NonZeroUsize::MIN);
+            if read.samples_per_channel() != want {
+                read = format.buffer(want);
+            }
+            match source.fill_chunk(&mut read).map_err(Into::into)? {
+                None => ended = true,
+                Some(n) => {
+                    let capacity = read.samples_per_channel().get();
+                    check_frames(n, capacity)?;
+                    copy_frames(&read, capacity, &mut window, size, held, n)?;
+                    held += n;
+                }
+            }
+        }
+        // Stop when the window holds no audio an earlier window did not.
+        if held == before {
+            return Ok(windows);
+        }
+        let samples = window
+            .as_slice_mut()
+            .ok_or_else(|| StreamingError::Parameter("buffer not contiguous".into()))?;
+        for channel in samples.chunks_exact_mut(size) {
+            channel[held..].fill(silence);
+        }
+        function(&window)?;
+        windows += 1;
+        if ended {
+            return Ok(windows);
+        }
+        let samples = window
+            .as_slice_mut()
+            .ok_or_else(|| StreamingError::Parameter("buffer not contiguous".into()))?;
+        for channel in samples.chunks_exact_mut(size) {
+            channel.copy_within(hop.., 0);
+        }
+        held = size - hop;
+    }
+}
+
+/// Copy `n` frames from the start of `from` (each channel `from_len` long) to `to` (each
+/// channel `to_len` long) at frame `at`.
+fn copy_frames<T: audio_samples::traits::StandardSample + 'static>(
+    from: &AudioSamples<'static, T>,
+    from_len: usize,
+    to: &mut AudioSamples<'static, T>,
+    to_len: usize,
+    at: usize,
+    n: usize,
+) -> StreamingResult<()> {
+    let (Some(from), Some(to)) = (from.as_slice(), to.as_slice_mut()) else {
+        return Err(StreamingError::Parameter("buffer not contiguous".into()));
+    };
+    for (from, to) in from.chunks_exact(from_len).zip(to.chunks_exact_mut(to_len)) {
+        to[at..at + n].copy_from_slice(&from[..n]);
+    }
+    Ok(())
+}

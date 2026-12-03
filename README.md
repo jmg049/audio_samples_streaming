@@ -127,6 +127,26 @@ fn main() -> StreamingResult<()> {
 }
 ```
 
+### Work on overlapping windows
+
+`for_each_window` hands out windows of a fixed length that start a fixed number of frames
+apart, as spectrograms and other frame-based analysis need. The last window is filled out
+with silence.
+
+```rust,no_run
+use audio_samples::nzu;
+use audio_samples_streaming::{AudioStream, StreamingResult, open};
+
+fn main() -> StreamingResult<()> {
+    // Windows of 2048 frames, each starting 512 frames after the one before.
+    open("song.wav")?.for_each_window(nzu!(2048), nzu!(512), |window| {
+        println!("{} frames", window.samples_per_channel());
+        Ok(())
+    })?;
+    Ok(())
+}
+```
+
 ### Control every step
 
 Write the loop yourself. A file source shortens the buffer to fit the last chunk.
@@ -190,6 +210,8 @@ fn main() -> StreamingResult<()> {
 
 | Type               | Role                                     | Feature      |
 | ------------------ | ---------------------------------------- | ------------ |
+| `MemoryStream`     | Reads audio already in memory            |              |
+| `Generator`        | Makes audio with a function: tones, silence, test signals |  |
 | `FileStream`       | Reads any enabled file type (from `open`) | any file type |
 | `WavFileStream`    | Reads WAV                                | `wav`        |
 | `FlacFileStream`   | Reads FLAC                               | `flac`       |
@@ -197,6 +219,7 @@ fn main() -> StreamingResult<()> {
 | `DeviceCapture`    | Records from an input device (`f32`)     | `device`     |
 | `ResampledStream`  | Converts a source's sample rate          | `resampling` |
 | `Filtered`         | Runs a source through an IIR filter      | `filter`     |
+| `Tee`              | Writes each chunk to several sinks       |              |
 | `FileSink`         | Writes WAV or FLAC                       | `wav`, `flac` |
 | `WavFileSink`      | Writes WAV in a chosen sample type       | `wav`        |
 | `FlacFileSink`     | Writes FLAC, 16 or 24 bits               | `flac`       |

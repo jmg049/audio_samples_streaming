@@ -237,6 +237,46 @@ pub trait AudioStream {
         }
         Ok(total)
     }
+
+    /// Call `function` with windows of `frames` frames whose starts are `hop` frames apart, so
+    /// that each window shares `frames - hop` frames with the one before. Returns the number
+    /// of windows.
+    ///
+    /// The first window starts at the first frame. The last is filled out with silence, and is
+    /// given only if it holds audio no earlier window held. A source shorter than one window
+    /// gives one window.
+    ///
+    /// ```
+    /// use audio_samples::{nzu, sample_rate, sine_wave};
+    /// use audio_samples_streaming::{AudioStream, MemoryStream};
+    /// use std::time::Duration;
+    ///
+    /// // 1000 frames in windows of 400, each starting 200 after the last: at 0, 200, 400 and
+    /// // 600. The last ends with 200 frames of silence.
+    /// let tone = sine_wave::<f32>(440.0, Duration::from_millis(125), sample_rate!(8_000), 0.5);
+    /// let windows = MemoryStream::new(tone).for_each_window(nzu!(400), nzu!(200), |window| {
+    ///     assert_eq!(window.samples_per_channel().get(), 400);
+    ///     Ok(())
+    /// })?;
+    /// assert_eq!(windows, 4);
+    /// # Ok::<(), audio_samples_streaming::StreamingError>(())
+    /// ```
+    ///
+    /// # Errors
+    /// `hop` is longer than `frames`, or reading or `function` fails.
+    fn for_each_window<F>(
+        mut self,
+        frames: NonZeroUsize,
+        hop: NonZeroUsize,
+        function: F,
+    ) -> StreamingResult<usize>
+    where
+        Self: Sized,
+        Self::Sample: 'static,
+        F: FnMut(&AudioSamples<'static, Self::Sample>) -> StreamingResult<()>,
+    {
+        crate::adapters::for_each_window(&mut self, frames, hop, function)
+    }
 }
 
 /// Frames moved at a time when the caller does not say.

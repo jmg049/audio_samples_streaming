@@ -7,6 +7,10 @@ pub mod device;
 #[cfg(feature = "flac")]
 /// FLAC.
 pub mod flac;
+/// Audio made by a function.
+pub mod generator;
+/// Audio in memory.
+pub mod memory;
 #[cfg(feature = "wav")]
 /// WAV.
 pub mod wav;
@@ -17,6 +21,8 @@ pub use aiff::AiffFileStream;
 pub use device::DeviceCapture;
 #[cfg(feature = "flac")]
 pub use flac::FlacFileStream;
+pub use generator::Generator;
+pub use memory::MemoryStream;
 #[cfg(feature = "wav")]
 pub use wav::WavFileStream;
 

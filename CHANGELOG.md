@@ -5,6 +5,9 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- `MemoryStream` reads audio in memory; `Generator` makes audio with a function, with `sine` and `silence` ready-made
+- `Tee` writes each chunk to several sinks
+- `AudioStream::for_each_window` hands out overlapping windows of a fixed length
 - `ChunkFilter`, `Filtered` and `AudioStream::filter` (`filter` feature) run IIR filters from `audio_samples` over a stream, keeping each channel's state between chunks
 - `AiffFileStream` (`aiff` feature): an `AudioStream` source over `audio_samples_io`'s new `StreamedAiffFile`, mirroring `WavFileStream`/`FlacFileStream`
 - `DevicePlayback::pause`/`resume` and `DeviceCapture::pause`/`resume` — stop/start the underlying cpal stream directly, so paused playback/capture costs no CPU and does not grow the xrun counter

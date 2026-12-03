@@ -12,6 +12,9 @@
 //!
 //! | Type | Direction | Feature |
 //! |------|-----------|---------|
+//! | [`MemoryStream`] | source | |
+//! | [`Generator`] | source | |
+//! | [`Tee`] | sink to several sinks | |
 #![cfg_attr(
     any(feature = "wav", feature = "flac", feature = "aiff"),
     doc = "| [`FileStream`] | source | `wav`, `flac` or `aiff` |"
@@ -192,6 +195,8 @@ pub use file::FileSink;
 #[cfg(any(feature = "wav", feature = "flac", feature = "aiff"))]
 pub use file::{FileStream, open};
 pub use format::AudioFormat;
+pub use sinks::Tee;
+pub use sources::{Generator, MemoryStream};
 pub use stop::StopHandle;
 pub use traits::{AudioSink, AudioStream};
 

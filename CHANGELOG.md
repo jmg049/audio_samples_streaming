@@ -38,6 +38,7 @@ All notable changes to this project will be documented in this file.
 - `StreamingError::Device`, `DeviceStalled` and `DevicePaused` (`device` feature)
 
 ### Changed
+- `FlacFileStream` reads a FLAC whose STREAMINFO gives no total length, seekable or not. `total_frames` and `remaining_frames` on the WAV, FLAC and AIFF sources and on `FileStream` return `Option<usize>`, `None` while the length is unknown, instead of a very large number
 - Breaking: `WavFileStream`, `FlacFileStream` and `AiffFileStream` return `NonZeroU32` from `sample_rate` and `num_channels`, as `AudioSamples` does
 - `pipeline::run`, `pipeline::Run`, `take`, `process`, `read_to_end`, `for_each_chunk` and `ResampledStream` shorten and restore the caller's buffer with core's `truncate_frames` and `resize_frames` instead of allocating a new one for a short chunk
 - Breaking: `AsyncAudioStream` reads on its own thread and yields `AudioChunk`s. It blocked the thread that polled it and yielded frame counts. `new` returns a `Result`, its type parameter is the sample type, and `buffer` is gone

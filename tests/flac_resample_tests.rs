@@ -79,7 +79,7 @@ fn flac_sink_round_trips_in_any_chunk_size() {
 
         out.set_position(0);
         let mut back = FlacFileStream::<_, f32>::new(out).unwrap();
-        assert_eq!(back.total_frames(), frames);
+        assert_eq!(back.total_frames(), Some(frames));
         let back = collect(&mut back, blank(2, chunk, 44_100));
         let want = signal.to_interleaved_vec();
         assert_eq!(back.len(), frames * 2);

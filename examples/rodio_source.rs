@@ -26,7 +26,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     println!(
         "Playing: {input}  ({sample_rate} Hz  {channels} ch  {} frames)",
-        source.total_frames()
+        source
+            .total_frames()
+            .map_or_else(|| "unknown".to_string(), |n| n.to_string())
     );
 
     let buffer = AudioSamples::<f32>::zeros_multi_channel(

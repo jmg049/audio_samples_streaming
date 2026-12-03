@@ -44,6 +44,21 @@ enum Reader<T: StandardSample> {
 /// An [`AudioStream`] that reads a file of any enabled type.
 pub struct FileStream<T: StandardSample>(Reader<T>);
 
+/// A frame count that a source either always knows or may not.
+struct Length(Option<usize>);
+
+impl From<usize> for Length {
+    fn from(frames: usize) -> Self {
+        Self(Some(frames))
+    }
+}
+
+impl From<Option<usize>> for Length {
+    fn from(frames: Option<usize>) -> Self {
+        Self(frames)
+    }
+}
+
 macro_rules! each {
     ($on:expr, $inner:ident => $do:expr) => {
         match $on {
@@ -94,14 +109,15 @@ impl<T: StandardSample + 'static> FileStream<T> {
         self.format().channels
     }
 
-    /// Total frames in the file.
-    pub fn total_frames(&self) -> usize {
-        each!(&self.0, s => s.total_frames())
+    /// Total frames in the file, or `None` while it is not known: a file whose header gives no
+    /// length, read without seeking, until the end is reached.
+    pub fn total_frames(&self) -> Option<usize> {
+        each!(&self.0, s => Length::from(s.total_frames()).0)
     }
 
-    /// Frames left from the current position.
-    pub fn remaining_frames(&self) -> usize {
-        each!(&self.0, s => s.remaining_frames())
+    /// Frames left from the current position, or `None` while the length is not known.
+    pub fn remaining_frames(&self) -> Option<usize> {
+        each!(&self.0, s => Length::from(s.remaining_frames()).0)
     }
 
     /// Move to a frame, counted from 0.

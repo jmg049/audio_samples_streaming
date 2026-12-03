@@ -57,7 +57,7 @@ fn aiff_source_streams_incrementally_and_matches_full_decode() {
     let mut source = AiffFileStream::<_, f32>::open(&input).expect("open aiff stream");
     assert_eq!(source.sample_rate().get(), SAMPLE_RATE);
     assert_eq!(source.num_channels().get(), 2);
-    assert_eq!(source.total_frames(), FRAMES);
+    assert_eq!(source.total_frames(), Some(FRAMES));
 
     let mut got: Vec<Vec<f32>> = vec![Vec::new(); 2];
     let mut buffer = chunk_buffer(2);
@@ -89,10 +89,10 @@ fn aiff_source_seek_and_reset() {
     audio_samples_io::write(&input, &signal).expect("write aiff");
 
     let mut source = AiffFileStream::<_, f32>::open(&input).expect("open");
-    assert_eq!(source.remaining_frames(), FRAMES);
+    assert_eq!(source.remaining_frames(), Some(FRAMES));
 
     source.seek_to_frame(FRAMES - 10).expect("seek");
-    assert_eq!(source.remaining_frames(), 10);
+    assert_eq!(source.remaining_frames(), Some(10));
     let mut buffer = chunk_buffer(2);
     let n = source
         .fill_chunk(&mut buffer)
@@ -105,7 +105,7 @@ fn aiff_source_seek_and_reset() {
     );
 
     source.reset().expect("reset");
-    assert_eq!(source.remaining_frames(), FRAMES);
+    assert_eq!(source.remaining_frames(), Some(FRAMES));
     let mut buffer = chunk_buffer(2);
     let n = source
         .fill_chunk(&mut buffer)

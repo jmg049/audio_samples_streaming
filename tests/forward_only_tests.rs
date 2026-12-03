@@ -6,7 +6,6 @@ use std::io::{Read, Write};
 use std::time::Duration;
 
 use audio_samples::{AudioSamples, nzu};
-use audio_samples_io::error::AudioIOError;
 use audio_samples_streaming::sinks::wav::WavPipeSink;
 use audio_samples_streaming::{
     AiffFileStream, AudioFormat, AudioSink, AudioStream, FlacFileStream, Generator, MemoryStream,
@@ -91,10 +90,7 @@ fn wav_through_a_pipe_both_ways() {
 
         let source = WavFileStream::<_, i16>::new_forward_only(Pipe(&out.0)).unwrap();
         assert_eq!(source.format(), AudioFormat::of(&audio));
-        match frames {
-            Some(n) => assert_eq!(source.total_frames(), n),
-            None => assert!(source.total_frames() > 1 << 40),
-        }
+        assert_eq!(source.total_frames(), frames);
         assert_eq!(read_all(source), expected, "length {frames:?}");
     }
 }
@@ -182,11 +178,79 @@ fn flac_without_length(audio: &AudioSamples<'static, i16>) -> Vec<u8> {
     bytes
 }
 
+/// Every sample of `source`, read in chunks of 300 frames.
+fn read_chunks<S: AudioStream<Sample = i16>>(source: S) -> Vec<i16>
+where
+    S::Sample: 'static,
+{
+    let mut all = Vec::new();
+    source
+        .for_each_chunk(nzu!(300), |chunk| {
+            all.extend(chunk.to_interleaved_vec().iter().copied());
+            Ok(())
+        })
+        .unwrap();
+    all
+}
+
 #[test]
-fn flac_without_a_length_is_an_error() {
+fn flac_without_a_length_reads_in_full() {
+    let audio = tone();
+    let expected = audio.to_interleaved_vec().to_vec();
+    let bytes = flac_without_length(&audio);
+
+    let forward = FlacFileStream::<_, i16>::new_forward_only(Pipe(&bytes)).unwrap();
+    assert_eq!(forward.format(), AudioFormat::of(&audio));
+    assert_eq!(forward.total_frames(), None);
+    assert_eq!(forward.remaining_frames(), None);
+    assert_eq!(read_chunks(forward), expected);
+
+    let seekable = FlacFileStream::<_, i16>::new(Trickle(std::io::Cursor::new(bytes))).unwrap();
+    assert_eq!(seekable.total_frames(), None);
+    assert_eq!(read_chunks(seekable), expected);
+}
+
+#[test]
+fn flac_without_a_length_matches_one_with_a_length() {
+    let audio = tone();
+    let path = std::env::temp_dir().join("ass_known_length.flac");
+    audio_samples_io::write(&path, &audio).unwrap();
+    let known = std::fs::read(&path).unwrap();
+    let unknown = flac_without_length(&audio);
+
+    let with = FlacFileStream::<_, i16>::new_forward_only(Pipe(&known)).unwrap();
+    assert_eq!(with.total_frames(), Some(1_000));
+    assert_eq!(with.remaining_frames(), Some(1_000));
+    let without = FlacFileStream::<_, i16>::new_forward_only(Pipe(&unknown)).unwrap();
+    assert_eq!(read_chunks(with), read_chunks(without));
+}
+
+#[test]
+fn flac_without_a_length_learns_it_at_the_end() {
     let bytes = flac_without_length(&tone());
-    let forward = FlacFileStream::<_, i16>::new_forward_only(Pipe(&bytes));
-    assert!(matches!(forward, Err(AudioIOError::UnsupportedFormat(_))));
-    let seekable = FlacFileStream::<_, i16>::new(std::io::Cursor::new(bytes));
-    assert!(matches!(seekable, Err(AudioIOError::UnsupportedFormat(_))));
+    let mut source = FlacFileStream::<_, i16>::new_forward_only(Pipe(&bytes)).unwrap();
+    let mut buffer = source.buffer(nzu!(300));
+    while source.fill_chunk(&mut buffer).unwrap().is_some() {}
+    assert_eq!(source.total_frames(), Some(1_000));
+    assert_eq!(source.remaining_frames(), Some(0));
+}
+
+#[test]
+fn flac_without_a_length_seeks() {
+    let audio = tone();
+    let expected = audio.to_interleaved_vec().to_vec();
+    let bytes = flac_without_length(&audio);
+    let mut source = FlacFileStream::<_, i16>::new(std::io::Cursor::new(bytes)).unwrap();
+
+    source.seek_to_frame(400).unwrap();
+    let mut got = Vec::new();
+    let mut buffer = source.buffer(nzu!(300));
+    while let Some(n) = source.fill_chunk(&mut buffer).unwrap() {
+        got.extend(buffer.to_interleaved_vec().iter().take(n * 2).copied());
+        buffer = source.buffer(nzu!(300));
+    }
+    assert_eq!(got, expected[800..]);
+
+    source.reset().unwrap();
+    assert!(source.seek_to_frame(5_000).is_err());
 }

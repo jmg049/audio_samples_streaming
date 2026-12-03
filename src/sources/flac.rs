@@ -12,7 +12,7 @@ use audio_samples_io::flac::StreamedFlacFile;
 use audio_samples_io::traits::AudioStreamReader;
 
 use crate::format::AudioFormat;
-use crate::sources::file_format;
+use crate::sources::{file_format, known_length};
 use crate::traits::AudioStream;
 
 /// An [`AudioStream`] that decodes frames from a FLAC file on demand.
@@ -21,6 +21,10 @@ use crate::traits::AudioStream;
 /// construction and FLAC frames are decoded incrementally as
 /// [`fill_chunk`](AudioStream::fill_chunk) consumes them, so memory stays bounded by
 /// one FLAC block regardless of file length.
+///
+/// A FLAC whose STREAMINFO gives no total length, as one written to a pipe may, reads to its
+/// end. Until the end is reached [`total_frames`](Self::total_frames) and
+/// [`remaining_frames`](Self::remaining_frames) are `None`.
 pub struct FlacFileStream<R: Read, T: StandardSample> {
     inner: StreamedFlacFile<R>,
     format: AudioFormat,
@@ -31,7 +35,7 @@ impl<R: ReadSeek, T: StandardSample> FlacFileStream<R, T> {
     /// Create a stream from any `Read + Seek` source.
     ///
     /// # Errors
-    /// The data is not FLAC, or its STREAMINFO gives no total length.
+    /// The data is not FLAC.
     pub fn new(reader: R) -> Result<Self, AudioIOError> {
         Self::from_reader(reader)
     }
@@ -52,23 +56,13 @@ impl<R: Read, T: StandardSample> FlacFileStream<R, T> {
     /// socket. There is no `seek_to_frame` or `reset`.
     ///
     /// # Errors
-    /// The data is not FLAC, or its STREAMINFO gives no total length, as a FLAC written to a
-    /// pipe may.
+    /// The data is not FLAC.
     pub fn new_forward_only(reader: R) -> Result<Self, AudioIOError> {
         Self::from_reader(reader)
     }
 
     fn from_reader(reader: R) -> Result<Self, AudioIOError> {
         let inner = StreamedFlacFile::new(reader)?;
-        // `StreamedFlacFile` stops reading at the length STREAMINFO gives. With none it would
-        // read nothing, so say so instead of reporting an empty file.
-        if inner.total_frames() == 0 {
-            return Err(AudioIOError::UnsupportedFormat(
-                "the FLAC STREAMINFO gives a total length of 0 (unknown); \
-                 reading FLAC without a known length is not supported"
-                    .into(),
-            ));
-        }
         let format = file_format(inner.sample_rate(), inner.num_channels())?;
         Ok(Self {
             inner,
@@ -87,14 +81,16 @@ impl<R: Read, T: StandardSample> FlacFileStream<R, T> {
         self.format.channels
     }
 
-    /// Total frames in the file.
-    pub fn total_frames(&self) -> usize {
-        self.inner.total_frames()
+    /// Total frames in the file, or `None` while it is not known: a file whose header gives no
+    /// length, read without seeking, until the end is reached.
+    pub fn total_frames(&self) -> Option<usize> {
+        known_length(self.inner.total_frames(), self.format.channels)
     }
 
-    /// Frames remaining from the current position.
-    pub fn remaining_frames(&self) -> usize {
-        self.inner.remaining_frames()
+    /// Frames remaining from the current position, or `None` while the length is not known.
+    pub fn remaining_frames(&self) -> Option<usize> {
+        known_length(self.inner.total_frames(), self.format.channels)
+            .map(|_| self.inner.remaining_frames())
     }
 }
 

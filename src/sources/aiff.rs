@@ -11,7 +11,7 @@ use audio_samples_io::aiff::StreamedAiffFile;
 use audio_samples_io::error::AudioIOError;
 
 use crate::format::AudioFormat;
-use crate::sources::file_format;
+use crate::sources::{file_format, known_length};
 use crate::traits::AudioStream;
 
 /// An [`AudioStream`] that reads frames from an AIFF/AIFF-C file on demand.
@@ -51,8 +51,7 @@ impl<R: ReadSeek, T: StandardSample> AiffFileStream<R, T> {
 impl<R: Read, T: StandardSample> AiffFileStream<R, T> {
     /// Create a stream from a source that cannot seek, such as a pipe, standard input or a
     /// socket. Reading stops at the end the header gives, or at the end of the data if the
-    /// header gives none. In that case `total_frames` is a very large number, not the real
-    /// length. There is no `seek_to_frame` or `reset`.
+    /// header gives none. In that case `total_frames` is `None`. There is no `seek_to_frame` or `reset`.
     pub fn new_forward_only(reader: R) -> Result<Self, AudioIOError> {
         let inner = StreamedAiffFile::new_forward_only(reader)?;
         let format = file_format(inner.sample_rate(), inner.num_channels())?;
@@ -73,14 +72,16 @@ impl<R: Read, T: StandardSample> AiffFileStream<R, T> {
         self.format.channels
     }
 
-    /// Total frames in the file.
-    pub fn total_frames(&self) -> usize {
-        self.inner.total_frames()
+    /// Total frames in the file, or `None` while it is not known: a file whose header gives no
+    /// length, read without seeking, until the end is reached.
+    pub fn total_frames(&self) -> Option<usize> {
+        known_length(self.inner.total_frames(), self.format.channels)
     }
 
-    /// Remaining frames from the current position.
-    pub fn remaining_frames(&self) -> usize {
-        self.inner.remaining_frames()
+    /// Frames remaining from the current position, or `None` while the length is not known.
+    pub fn remaining_frames(&self) -> Option<usize> {
+        known_length(self.inner.total_frames(), self.format.channels)
+            .map(|_| self.inner.remaining_frames())
     }
 }
 

@@ -57,7 +57,7 @@ fn any_file_type_opens_and_reads() {
         let path = file(&format!("any.{ext}"));
         let source = open(&path.0).unwrap();
         assert_eq!(source.format(), AudioFormat::new(44_100, 2).unwrap());
-        assert_eq!(source.total_frames(), 10_000);
+        assert_eq!(source.total_frames(), Some(10_000));
         let got = source.read_to_end().unwrap().to_interleaved_vec();
         for (a, b) in got.iter().zip(ramp(44_100).to_interleaved_vec()) {
             assert!((a - b).abs() < 1e-6, "{ext}");
@@ -83,7 +83,7 @@ fn steps_chain_and_save() {
     assert_eq!(frames, 2205);
     let back = open(&to.0).unwrap();
     assert_eq!(back.format().sample_rate.get(), 22_050);
-    assert_eq!(back.total_frames(), 2205);
+    assert_eq!(back.total_frames(), Some(2205));
 }
 
 #[test]
@@ -135,7 +135,7 @@ fn a_borrowed_source_carries_on() {
         .read_to_end()
         .unwrap();
     assert_eq!(first.samples_per_channel().get(), 4410);
-    assert_eq!(source.remaining_frames(), 10_000 - 4410);
+    assert_eq!(source.remaining_frames(), Some(10_000 - 4410));
     source.seek_to_frame(9_990).unwrap();
     let mut sizes = Vec::new();
     let total = source.for_each_chunk(nzu!(4), |chunk| {

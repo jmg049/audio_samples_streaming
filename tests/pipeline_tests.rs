@@ -102,7 +102,7 @@ fn flac_source_streams_incrementally_and_matches_full_decode() {
     let mut source = FlacFileStream::<_, f32>::open(&input).expect("open flac stream");
     assert_eq!(source.sample_rate().get(), SAMPLE_RATE);
     assert_eq!(source.num_channels().get(), 2);
-    assert_eq!(source.total_frames(), FRAMES);
+    assert_eq!(source.total_frames(), Some(FRAMES));
 
     // Accumulate every chunk the source produces. Note: file sources shrink the
     // buffer itself on the final partial read, so the per-channel stride must be
@@ -138,10 +138,10 @@ fn flac_source_seek_and_reset() {
     audio_samples_io::write(&input, &signal).expect("write flac");
 
     let mut source = FlacFileStream::<_, f32>::open(&input).expect("open");
-    assert_eq!(source.remaining_frames(), FRAMES);
+    assert_eq!(source.remaining_frames(), Some(FRAMES));
 
     source.seek_to_frame(FRAMES - 10).expect("seek");
-    assert_eq!(source.remaining_frames(), 10);
+    assert_eq!(source.remaining_frames(), Some(10));
     let mut buffer = chunk_buffer(2);
     let n = source
         .fill_chunk(&mut buffer)
@@ -154,7 +154,7 @@ fn flac_source_seek_and_reset() {
     );
 
     source.reset().expect("reset");
-    assert_eq!(source.remaining_frames(), FRAMES);
+    assert_eq!(source.remaining_frames(), Some(FRAMES));
     // The partial read above shrank `buffer` to 10 frames; allocate a fresh one.
     let mut buffer = chunk_buffer(2);
     let n = source

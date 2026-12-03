@@ -7,6 +7,7 @@ use std::num::NonZeroUsize;
 use std::time::Duration;
 
 use audio_samples::AudioSamples;
+use audio_samples_io::opus::OPUS_INPUT_RATES;
 use audio_samples_streaming::{
     AudioFormat, AudioSink, AudioStream, Generator, MemoryStream, OpusFileSink, OpusFileStream,
 };
@@ -79,7 +80,7 @@ fn chunked_reads_match_the_whole_file_reader() {
 }
 
 #[test]
-fn audio_that_is_not_48_khz_is_an_error() {
+fn audio_at_an_unsupported_rate_is_an_error() {
     let err = OpusFileSink::<_, f32>::new(Vec::new(), 2, 44_100)
         .err()
         .expect("44.1 kHz is refused");
@@ -95,10 +96,35 @@ fn audio_that_is_not_48_khz_is_an_error() {
 }
 
 #[test]
+fn every_input_rate_writes_and_reads_back_at_48_khz() {
+    for rate in OPUS_INPUT_RATES {
+        for channels in [1, 2] {
+            let audio = tone(rate, channels);
+            let frames = audio.samples_per_channel().get();
+            let mut out = Vec::new();
+            let sink = OpusFileSink::<_, f32>::new(&mut out, channels as u16, rate).unwrap();
+            MemoryStream::new(audio).write_to(sink).unwrap();
+
+            let decoded = OpusFileStream::<_, f32>::new(Cursor::new(out))
+                .unwrap()
+                .read_to_end()
+                .unwrap();
+            assert_eq!(decoded.sample_rate().get(), 48_000, "{rate} Hz");
+            assert_eq!(decoded.num_channels().get(), channels, "{rate} Hz");
+            assert_eq!(
+                decoded.samples_per_channel().get(),
+                frames * (48_000 / rate as usize),
+                "{rate} Hz, {channels} channels"
+            );
+        }
+    }
+}
+
+#[test]
 fn create_checks_the_rate_before_touching_the_file() {
     let path = std::env::temp_dir().join("ass_keep.opus");
     std::fs::write(&path, b"keep").unwrap();
-    assert!(OpusFileSink::<_, f32>::create(&path, 1, 16_000).is_err());
+    assert!(OpusFileSink::<_, f32>::create(&path, 1, 44_100).is_err());
     assert_eq!(std::fs::read(&path).unwrap(), b"keep");
 }
 

@@ -253,7 +253,7 @@ fn main() -> StreamingResult<()> {
 | `WavFileSink`      | Writes WAV in a chosen sample type       | `wav`        |
 | `WavPipeSink`      | Writes WAV to a pipe, standard output or socket | `wav` |
 | `FlacFileSink`     | Writes FLAC, 16 or 24 bits               | `flac`       |
-| `OpusFileSink`     | Writes Ogg Opus from 48 kHz audio; resample other rates first | `opus` |
+| `OpusFileSink`     | Writes Ogg Opus from 8, 12, 16, 24 or 48 kHz audio; resample other rates first | `opus` |
 | `DevicePlayback`   | Plays to an output device (`f32`)        | `device`     |
 | `RodioSource`      | Gives a source (`f32`) to rodio          | `rodio`      |
 | `AsyncAudioStream` | Makes a source a `futures_core::Stream`  | `async`      |

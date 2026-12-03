@@ -14,7 +14,7 @@ use crate::traits::AudioStream;
 /// use audio_samples_streaming::{AudioStream, MemoryStream};
 /// use std::time::Duration;
 ///
-/// let tone = sine_wave::<f32>(440.0, Duration::from_millis(100), sample_rate!(16_000), 0.5);
+/// let tone = sine_wave::<f32>(440.0, Duration::from_millis(100), sample_rate!(16_000), 0.5)?;
 /// let frames = MemoryStream::new(tone).for_each_chunk(nzu!(256), |_chunk| Ok(()))?;
 /// assert_eq!(frames, 1_600);
 /// # Ok::<(), audio_samples_streaming::StreamingError>(())

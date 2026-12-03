@@ -6,22 +6,25 @@ use std::path::Path;
 use audio_samples::AudioSamples;
 use audio_samples::traits::StandardSample;
 use audio_samples_io::error::AudioIOError;
-use audio_samples_io::opus::{DEFAULT_BITRATE, OPUS_SAMPLE_RATE, StreamedOpusWriter};
+use audio_samples_io::opus::{DEFAULT_BITRATE, OPUS_INPUT_RATES, StreamedOpusWriter};
 use audio_samples_io::traits::{AudioStreamWrite, AudioStreamWriter};
 
 use crate::traits::AudioSink;
 
 /// An [`AudioSink`] that encodes audio to an Ogg Opus file a chunk at a time.
 ///
-/// It takes 48 kHz audio with one or two channels. Audio at any other rate is an error, never
-/// resampled behind your back: resample it to 48 kHz first. With the `resampling` feature:
+/// It takes audio at one of [`OPUS_INPUT_RATES`] (8, 12, 16, 24 or 48 kHz) with one or two
+/// channels. Audio at any other rate is an error, never resampled behind your back: resample it
+/// to 48 kHz first. With the `resampling` feature:
+///
+/// [`OPUS_INPUT_RATES`]: audio_samples_io::opus::OPUS_INPUT_RATES
 ///
 /// ```no_run
 /// # #[cfg(all(feature = "wav", feature = "resampling"))]
 /// # fn main() -> audio_samples_streaming::StreamingResult<()> {
 /// use audio_samples_streaming::{AudioStream, OpusFileSink, open};
 ///
-/// let source = open("speech_16k.wav")?.resample(48_000)?;
+/// let source = open("speech_44k.wav")?.resample(48_000)?;
 /// let channels = source.format().channels.get() as u16;
 /// source.write_to(OpusFileSink::<_, f32>::create("speech.opus", channels, 48_000)?)?;
 /// # Ok(())
@@ -43,7 +46,7 @@ impl<W: Write, T: StandardSample + 'static> OpusFileSink<W, T> {
     /// Create a sink at 64 kb/s that writes to any `Write` destination.
     ///
     /// # Errors
-    /// `sample_rate` is not 48 000 (resample first), `channels` is not 1 or 2, or writing the
+    /// `sample_rate` is not one of `OPUS_INPUT_RATES` (resample first), `channels` is not 1 or 2, or writing the
     /// headers fails.
     pub fn new(writer: W, channels: u16, sample_rate: u32) -> Result<Self, AudioIOError> {
         Self::with_bitrate(writer, channels, sample_rate, DEFAULT_BITRATE)
@@ -93,7 +96,7 @@ impl<W: Write, T: StandardSample + 'static> AudioSink for OpusFileSink<W, T> {
     type Error = AudioIOError;
 
     /// # Errors
-    /// The chunk is not 48 kHz or has another channel count, or encoding fails.
+    /// The chunk's rate is not one of `OPUS_INPUT_RATES` or it has another channel count, or encoding fails.
     fn write_chunk(&mut self, chunk: &AudioSamples<'static, T>) -> Result<(), AudioIOError> {
         check_rate(chunk.sample_rate().get())?;
         self.inner.write_frames(chunk)?;
@@ -110,10 +113,10 @@ impl<W: Write, T: StandardSample + 'static> AudioSink for OpusFileSink<W, T> {
 }
 
 fn check_rate(sample_rate: u32) -> Result<(), AudioIOError> {
-    if sample_rate != OPUS_SAMPLE_RATE {
+    if !OPUS_INPUT_RATES.contains(&sample_rate) {
         return Err(AudioIOError::unsupported_format(format!(
-            "Opus takes 48000 Hz audio and this is {sample_rate} Hz; resample it to 48000 Hz \
-             first, for example with `AudioStream::resample` (`resampling` feature)"
+            "Opus takes audio at {OPUS_INPUT_RATES:?} Hz and this is {sample_rate} Hz; resample \
+             it first, for example with `AudioStream::resample` (`resampling` feature)"
         )));
     }
     Ok(())

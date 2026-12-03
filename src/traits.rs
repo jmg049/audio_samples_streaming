@@ -249,7 +249,7 @@ pub trait AudioStream {
     ///
     /// // 1000 frames in windows of 400, each starting 200 after the last: at 0, 200, 400 and
     /// // 600. The last ends with 200 frames of silence.
-    /// let tone = sine_wave::<f32>(440.0, Duration::from_millis(125), sample_rate!(8_000), 0.5);
+    /// let tone = sine_wave::<f32>(440.0, Duration::from_millis(125), sample_rate!(8_000), 0.5)?;
     /// let windows = MemoryStream::new(tone).for_each_window(nzu!(400), nzu!(200), |window| {
     ///     assert_eq!(window.samples_per_channel().get(), 400);
     ///     Ok(())

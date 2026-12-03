@@ -314,6 +314,7 @@ pub(crate) fn restore_chunk<T: StandardSample + 'static>(
 ///
 /// Allocates — but only runs for partial chunks, which occur at most once per file
 /// (and per capture period for device sources).
+#[cfg(feature = "resampling")]
 pub(crate) fn truncate_chunk<T: StandardSample + 'static>(
     buffer: &AudioSamples<'static, T>,
     n: usize,

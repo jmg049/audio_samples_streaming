@@ -50,6 +50,7 @@ All notable changes to this project will be documented in this file.
 - Requires `audio_samples` 3.0 and `audio_samples_io` 0.4. The file sources' `fill_chunk` returns an error for a buffer whose channel count or sample rate differs from the file's
 
 ### Fixed
+- `FlacFileStream` returns `UnsupportedFormat` for a FLAC whose STREAMINFO gives no total length; it read no audio
 - The documentation builds without broken links when only some features are on
 - Device I/O: `DevicePlayback::write_chunk` and `DeviceCapture::fill_chunk` waited forever for a chunk larger than the ring buffer
 - `DevicePlayback` plays a final block shorter than the device period; it was dropped, and `flush` and `finalize` waited forever

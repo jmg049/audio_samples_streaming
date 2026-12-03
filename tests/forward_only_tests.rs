@@ -6,6 +6,7 @@ use std::io::{Read, Write};
 use std::time::Duration;
 
 use audio_samples::{AudioSamples, nzu};
+use audio_samples_io::error::AudioIOError;
 use audio_samples_streaming::sinks::wav::WavPipeSink;
 use audio_samples_streaming::{
     AiffFileStream, AudioFormat, AudioSink, AudioStream, FlacFileStream, Generator, MemoryStream,
@@ -165,4 +166,27 @@ fn short_reads_from_a_seekable_source() {
         };
         assert_eq!(got, expected, "{name}");
     }
+}
+
+/// FLAC bytes whose STREAMINFO gives no total length, which the format allows for streams.
+fn flac_without_length(audio: &AudioSamples<'static, i16>) -> Vec<u8> {
+    let path = std::env::temp_dir().join("ass_no_length.flac");
+    audio_samples_io::write(&path, audio).unwrap();
+    let mut bytes = std::fs::read(&path).unwrap();
+    // "fLaC", a 4-byte block header, then STREAMINFO. The total sample count is the low
+    // 4 bits of STREAMINFO byte 13 and all of bytes 14 to 17.
+    assert_eq!(&bytes[..4], b"fLaC");
+    assert_eq!(bytes[4] & 0x7f, 0, "the first block is STREAMINFO");
+    bytes[8 + 13] &= 0xf0;
+    bytes[8 + 14..8 + 18].fill(0);
+    bytes
+}
+
+#[test]
+fn flac_without_a_length_is_an_error() {
+    let bytes = flac_without_length(&tone());
+    let forward = FlacFileStream::<_, i16>::new_forward_only(Pipe(&bytes));
+    assert!(matches!(forward, Err(AudioIOError::UnsupportedFormat(_))));
+    let seekable = FlacFileStream::<_, i16>::new(std::io::Cursor::new(bytes));
+    assert!(matches!(seekable, Err(AudioIOError::UnsupportedFormat(_))));
 }

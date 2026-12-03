@@ -7,7 +7,7 @@
 //!
 //! The filter design and the maths come from `audio_samples`
 //! ([`IirFilterDesign`](audio_samples::operations::types::IirFilterDesign),
-//! [`SosFilter`](audio_samples::SosFilter)). Samples are filtered in `f64`; integer samples are
+//! [`MultiChannelSosFilter`](audio_samples::MultiChannelSosFilter)). Samples are filtered in `f64`; integer samples are
 //! converted to full scale and back, and clamped.
 //!
 //! ```
@@ -26,8 +26,8 @@
 //! ```
 
 use audio_samples::operations::types::IirFilterDesign;
-use audio_samples::traits::{ConvertTo, StandardSample};
-use audio_samples::{AudioSamples, SosFilter};
+use audio_samples::traits::StandardSample;
+use audio_samples::{AudioSamples, MultiChannelSosFilter, SosFilter};
 
 use crate::adapters::fill_exact;
 use crate::error::{StreamingError, StreamingResult};
@@ -41,10 +41,8 @@ use crate::traits::AudioStream;
 /// a [`SosFilter`]. Call [`apply`](Self::apply) on each chunk in order.
 #[derive(Debug, Clone)]
 pub struct ChunkFilter {
-    channels: Vec<SosFilter>,
+    filter: MultiChannelSosFilter,
     format: AudioFormat,
-    /// One channel of the chunk in `f64`. Grows to the longest chunk and is then reused.
-    scratch: Vec<f64>,
 }
 
 impl ChunkFilter {
@@ -53,19 +51,24 @@ impl ChunkFilter {
     /// # Errors
     /// The design is not valid at this sample rate, for example a cutoff at or above half of it.
     pub fn new(design: &IirFilterDesign, format: AudioFormat) -> StreamingResult<Self> {
-        let filter = SosFilter::from_design(design, f64::from(format.sample_rate.get()))?;
-        Ok(Self::from_sos(filter, format))
+        let filter = MultiChannelSosFilter::from_design(
+            design,
+            f64::from(format.sample_rate.get()),
+            format.channels,
+        )?;
+        Ok(Self { filter, format })
     }
 
-    /// A filter for audio in `format` that runs `filter` on every channel. `filter` should have
-    /// been designed for `format`'s sample rate. Each channel starts from `filter`'s state.
-    pub fn from_sos(filter: SosFilter, format: AudioFormat) -> Self {
-        let channels = vec![filter; format.channels.get() as usize];
-        Self {
-            channels,
-            format,
-            scratch: Vec::new(),
-        }
+    /// A filter for audio in `format` that runs the coefficients of `filter` on every channel.
+    /// `filter` should have been designed for `format`'s sample rate. Every channel starts from
+    /// silence; the state of `filter` is not used.
+    ///
+    /// # Errors
+    /// A section of `filter` is not a biquad, or its coefficients are not valid (see
+    /// [`MultiChannelSosFilter::from_sos_filter`]).
+    pub fn from_sos(filter: &SosFilter, format: AudioFormat) -> StreamingResult<Self> {
+        let filter = MultiChannelSosFilter::from_sos_filter(filter, format.channels)?;
+        Ok(Self { filter, format })
     }
 
     /// The format of the audio this filter takes.
@@ -75,16 +78,14 @@ impl ChunkFilter {
 
     /// Forget the audio seen so far, as if the next chunk were the start.
     pub fn reset(&mut self) {
-        for filter in &mut self.channels {
-            filter.reset();
-        }
+        self.filter.reset();
     }
 
     /// Filter `chunk` in place, carrying on from the previous chunk.
     ///
     /// # Errors
     /// `chunk` has another sample rate or channel count than the filter
-    /// ([`StreamingError::FormatMismatch`]), or its samples are not in one block of memory.
+    /// ([`StreamingError::FormatMismatch`]).
     pub fn apply<T: StandardSample>(
         &mut self,
         chunk: &mut AudioSamples<'_, T>,
@@ -96,29 +97,8 @@ impl ChunkFilter {
                 AudioFormat::of(chunk)
             )));
         }
-        let frames = chunk.samples_per_channel().get();
-        if let Some(mono) = chunk.as_mono_mut() {
-            self.filter_channel(0, mono.as_slice_mut());
-            return Ok(());
-        }
-        let samples = chunk
-            .as_multi_channel_mut()
-            .and_then(|m| m.as_slice_mut())
-            .ok_or_else(|| StreamingError::Parameter("buffer not contiguous".into()))?;
-        for (channel, samples) in samples.chunks_exact_mut(frames).enumerate() {
-            self.filter_channel(channel, samples);
-        }
+        self.filter.process_in_place(chunk)?;
         Ok(())
-    }
-
-    fn filter_channel<T: StandardSample>(&mut self, channel: usize, samples: &mut [T]) {
-        self.scratch.clear();
-        self.scratch
-            .extend(samples.iter().map(|&s| -> f64 { s.convert_to() }));
-        self.channels[channel].process_block(&mut self.scratch);
-        for (sample, &filtered) in samples.iter_mut().zip(&self.scratch) {
-            *sample = filtered.convert_to();
-        }
     }
 }
 

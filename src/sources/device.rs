@@ -179,7 +179,7 @@ impl AudioStream for DeviceCapture {
 
         if channels == 1 {
             let out = if buffer.as_mono().is_some() {
-                buffer.as_mono_mut().map(|m| m.as_slice_mut())
+                buffer.as_mono_mut().and_then(|m| m.as_slice_mut())
             } else {
                 buffer.as_multi_channel_mut().and_then(|m| m.as_slice_mut())
             };

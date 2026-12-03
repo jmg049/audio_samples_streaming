@@ -6,7 +6,7 @@ use audio_samples::{AudioSamples, StreamingResampler};
 
 use crate::error::{StreamingError, StreamingResult};
 use crate::format::AudioFormat;
-use crate::pipeline::{check_frames, truncate_chunk};
+use crate::pipeline::{check_frames, restore_chunk, shorten_chunk, truncate_chunk};
 use crate::stop::StopHandle;
 use crate::traits::AudioStream;
 
@@ -89,23 +89,19 @@ where
         self.used = 0;
         self.ready = None;
         while self.ready.is_none() && !self.ended {
-            if self.input.samples_per_channel() != INPUT_FRAMES {
-                self.input = AudioFormat::of(&self.input).buffer(INPUT_FRAMES);
-            }
+            restore_chunk(&mut self.input, INPUT_FRAMES);
             match self.inner.fill_chunk(&mut self.input).map_err(Into::into)? {
                 Some(n) => {
                     let held = self.input.samples_per_channel().get();
                     check_frames(n, held)?;
-                    let part = if n < held || self.resampler.is_none() {
-                        Some(truncate_chunk(&self.input, n)?)
-                    } else {
-                        None
-                    };
                     self.ready = match &mut self.resampler {
                         Some(resampler) => {
-                            resampler.process_chunk(part.as_ref().unwrap_or(&self.input))?
+                            if n < held {
+                                shorten_chunk(&mut self.input, n)?;
+                            }
+                            resampler.process_chunk(&self.input)?
                         }
-                        None => part,
+                        None => Some(truncate_chunk(&self.input, n)?),
                     };
                 }
                 None => {
@@ -177,7 +173,7 @@ where
             return Ok(None);
         }
         if done < wanted {
-            *buffer = truncate_chunk(buffer, done)?;
+            shorten_chunk(buffer, done)?;
         }
         Ok(Some(done))
     }
@@ -202,7 +198,7 @@ fn copy_frames<T: StandardSample + 'static>(
     }
     .ok_or_else(gap)?;
     let dst = if to.as_mono().is_some() {
-        to.as_mono_mut().map(|m| m.as_slice_mut())
+        to.as_mono_mut().and_then(|m| m.as_slice_mut())
     } else {
         to.as_multi_channel_mut().and_then(|m| m.as_slice_mut())
     }

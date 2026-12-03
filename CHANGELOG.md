@@ -39,6 +39,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 - Breaking: `WavFileStream`, `FlacFileStream` and `AiffFileStream` return `NonZeroU32` from `sample_rate` and `num_channels`, as `AudioSamples` does
+- `pipeline::run`, `pipeline::Run`, `take`, `process`, `read_to_end`, `for_each_chunk` and `ResampledStream` shorten and restore the caller's buffer with core's `truncate_frames` and `resize_frames` instead of allocating a new one for a short chunk
 - Breaking: `AsyncAudioStream` reads on its own thread and yields `AudioChunk`s. It blocked the thread that polled it and yielded frame counts. `new` returns a `Result`, its type parameter is the sample type, and `buffer` is gone
 - Breaking: an `AudioStream` implements `format`, its sample rate and channel count
 - Breaking: `StreamingError` is `#[non_exhaustive]`, and device errors are `Device` instead of `Parameter`

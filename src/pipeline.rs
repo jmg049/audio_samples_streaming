@@ -37,13 +37,11 @@ where
     K::Error: Into<crate::error::StreamingError>,
 {
     let mut total_frames = 0;
-    let (format, frames) = (AudioFormat::of(buffer), buffer.samples_per_channel());
+    let frames = buffer.samples_per_channel();
 
     loop {
         // A source may shorten the buffer, which would shorten every later chunk.
-        if buffer.samples_per_channel() != frames {
-            *buffer = format.buffer(frames);
-        }
+        restore_chunk(buffer, frames);
         match source.fill_chunk(buffer).map_err(Into::into)? {
             None => break,
             Some(n) => {
@@ -56,8 +54,8 @@ where
                 if n == buffer.samples_per_channel().get() {
                     sink.write_chunk(buffer).map_err(Into::into)?;
                 } else {
-                    let partial = truncate_chunk(buffer, n)?;
-                    sink.write_chunk(&partial).map_err(Into::into)?;
+                    shorten_chunk(buffer, n)?;
+                    sink.write_chunk(buffer).map_err(Into::into)?;
                 }
             }
         }
@@ -213,7 +211,7 @@ impl<P: FnMut(usize)> Run<P> {
         K: AudioSink<Sample = S::Sample>,
     {
         let deadline = self.timeout.map(|limit| Instant::now() + limit);
-        let (format, frames) = (AudioFormat::of(buffer), buffer.samples_per_channel());
+        let frames = buffer.samples_per_channel();
         let mut total = 0;
         let end = loop {
             if self.stop.as_ref().is_some_and(StopHandle::is_stopped) {
@@ -222,9 +220,7 @@ impl<P: FnMut(usize)> Run<P> {
             if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
                 break RunEnd::TimedOut;
             }
-            if buffer.samples_per_channel() != frames {
-                *buffer = format.buffer(frames);
-            }
+            restore_chunk(buffer, frames);
             let n = match self.stopped(source.fill_chunk(buffer).map_err(Into::into))? {
                 Some(Some(n)) => n,
                 Some(None) => break RunEnd::Finished,
@@ -234,8 +230,8 @@ impl<P: FnMut(usize)> Run<P> {
             let written = if n == buffer.samples_per_channel().get() {
                 sink.write_chunk(buffer).map_err(Into::into)
             } else {
-                sink.write_chunk(&truncate_chunk(buffer, n)?)
-                    .map_err(Into::into)
+                shorten_chunk(buffer, n)?;
+                sink.write_chunk(buffer).map_err(Into::into)
             };
             if self.stopped(written)?.is_none() {
                 break RunEnd::Stopped;
@@ -292,6 +288,28 @@ pub(crate) fn check_frames(n: usize, capacity: usize) -> StreamingResult<()> {
     Ok(())
 }
 
+/// Shorten `buffer` to its first `n` frames, keeping its allocation.
+pub(crate) fn shorten_chunk<T: StandardSample + 'static>(
+    buffer: &mut AudioSamples<'static, T>,
+    n: usize,
+) -> StreamingResult<()> {
+    let n = NonZeroUsize::new(n)
+        .ok_or_else(|| StreamingError::Parameter("cannot truncate to zero frames".into()))?;
+    Ok(buffer.truncate_frames(n)?)
+}
+
+/// Give `buffer` `frames` frames again after a source shortened it. The allocation is
+/// kept when the buffer owns its samples; otherwise a new buffer replaces it.
+pub(crate) fn restore_chunk<T: StandardSample + 'static>(
+    buffer: &mut AudioSamples<'static, T>,
+    frames: NonZeroUsize,
+) {
+    if buffer.samples_per_channel() != frames && buffer.resize_frames(frames, T::default()).is_err()
+    {
+        *buffer = AudioFormat::of(buffer).buffer(frames);
+    }
+}
+
 /// Copy the first `n` frames of `buffer` into a right-sized `AudioSamples`.
 ///
 /// Allocates — but only runs for partial chunks, which occur at most once per file
@@ -314,6 +332,7 @@ pub(crate) fn truncate_chunk<T: StandardSample + 'static>(
         out.as_mono_mut()
             .ok_or_else(|| StreamingError::Parameter("expected mono buffer".into()))?
             .as_slice_mut()
+            .ok_or_else(|| StreamingError::Parameter("buffer not contiguous".into()))?
             .copy_from_slice(&src_slice[..n]);
         Ok(out)
     } else {

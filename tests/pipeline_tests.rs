@@ -206,7 +206,11 @@ fn mono_pipeline_round_trips() {
         NonZeroU32::new(SAMPLE_RATE).unwrap(),
     );
     {
-        let s = audio.as_mono_mut().expect("mono").as_slice_mut();
+        let s = audio
+            .as_mono_mut()
+            .expect("mono")
+            .as_slice_mut()
+            .expect("contiguous");
         for (i, v) in s.iter_mut().enumerate() {
             *v = (i as f32 * 0.001).sin();
         }

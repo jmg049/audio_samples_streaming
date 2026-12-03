@@ -7,7 +7,7 @@ use audio_samples::AudioSamples;
 
 use crate::error::{StreamingError, StreamingResult};
 use crate::format::AudioFormat;
-use crate::pipeline::{check_frames, truncate_chunk};
+use crate::pipeline::{check_frames, shorten_chunk};
 use crate::stop::StopHandle;
 use crate::traits::AudioStream;
 
@@ -100,7 +100,7 @@ where
         };
         // A shorter buffer, so that a device does not wait for audio that is not wanted.
         if buffer.samples_per_channel() > left {
-            *buffer = AudioFormat::of(buffer).buffer(left);
+            shorten_chunk(buffer, left.get())?;
         }
         let n = fill_exact(&mut self.inner, buffer)?;
         self.left -= n.unwrap_or(0) as u64;
@@ -122,7 +122,7 @@ where
     let held = buffer.samples_per_channel().get();
     check_frames(n, held)?;
     if n < held {
-        *buffer = truncate_chunk(buffer, n)?;
+        shorten_chunk(buffer, n)?;
     }
     Ok(Some(n))
 }

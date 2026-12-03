@@ -6,7 +6,7 @@ use audio_samples::{AudioSamples, traits::StandardSample};
 use crate::adapters::{Process, Take, fill_exact};
 use crate::error::{StreamingError, StreamingResult};
 use crate::format::AudioFormat;
-use crate::pipeline;
+use crate::pipeline::{self, restore_chunk};
 use crate::stop::StopHandle;
 
 /// Pull-based audio source.
@@ -198,9 +198,7 @@ pub trait AudioStream {
         let mut buffer = self.buffer(CHUNK);
         while fill_exact(&mut self, &mut buffer)?.is_some() {
             interleaved.extend(buffer.to_interleaved_vec());
-            if buffer.samples_per_channel() != CHUNK {
-                buffer = format.buffer(CHUNK);
-            }
+            restore_chunk(&mut buffer, CHUNK);
         }
         let frames = NonZeroUsize::new(interleaved.len() / channels);
         let mut out = format.buffer(frames.ok_or(StreamingError::Exhausted)?);
@@ -231,9 +229,7 @@ pub trait AudioStream {
         while let Some(n) = fill_exact(&mut self, &mut buffer)? {
             function(&buffer)?;
             total += n;
-            if buffer.samples_per_channel() != frames {
-                buffer = self.buffer(frames);
-            }
+            restore_chunk(&mut buffer, frames);
         }
         Ok(total)
     }

@@ -130,7 +130,7 @@ fn open_and_save_pick_opus_by_name() {
     assert_eq!(frames, audio.samples_per_channel().get());
     let source = audio_samples_streaming::open(&path).unwrap();
     assert_eq!(source.format(), AudioFormat::of(&audio));
-    assert_eq!(source.total_frames(), frames);
+    assert_eq!(source.total_frames(), Some(frames));
 
     let rate_44k = std::env::temp_dir().join("ass_44k.opus");
     assert!(MemoryStream::new(tone(44_100, 2)).save(&rate_44k).is_err());

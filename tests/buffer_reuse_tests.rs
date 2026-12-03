@@ -62,7 +62,7 @@ impl AudioSink for Recorder {
 
 fn scripted(lengths: &[usize]) -> Scripted {
     Scripted {
-        lengths: lengths.to_vec().into_iter(),
+        lengths: Vec::from(lengths).into_iter(),
         format: AudioFormat::new(1000, 2).unwrap(),
     }
 }

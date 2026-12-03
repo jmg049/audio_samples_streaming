@@ -8,7 +8,7 @@ use audio_samples::AudioSamples;
 use audio_samples::traits::StandardSample;
 use audio_samples_io::ReadSeek;
 use audio_samples_io::error::AudioIOError;
-use audio_samples_io::opus::{OpusFileInfo, StreamedOpusFile};
+use audio_samples_io::opus::{OpusFileInfo, OpusReadOptions, StreamedOpusFile};
 use audio_samples_io::traits::AudioStreamReader;
 
 use crate::format::AudioFormat;
@@ -17,10 +17,13 @@ use crate::traits::AudioStream;
 
 /// An [`AudioStream`] that decodes an Ogg Opus file a chunk at a time.
 ///
-/// Wraps [`StreamedOpusFile`] from `audio_samples_io`. Opus always decodes at 48 kHz, so the
-/// stream is 48 kHz whatever rate the audio had before it was encoded;
-/// [`opus_info`](Self::opus_info) reports that original rate. Opus decodes to `f32`, and other
-/// sample types are converted from it.
+/// Wraps [`StreamedOpusFile`] from `audio_samples_io`. The stream is at the rate the audio
+/// was written at when that is 8, 12, 16, 24 or 48 kHz, and at 48 kHz for any other header
+/// rate. [`new_with_options`](Self::new_with_options) and
+/// [`open_with_options`](Self::open_with_options) choose the decode rate instead;
+/// [`opus_info`](Self::opus_info) reports the rate in the header. Frame counts, positions and
+/// seeks count frames at the stream's rate. Opus decodes to `f32`, and other sample types are
+/// converted from it.
 ///
 /// Finding the length reads the last page of the file, so the source must be able to seek.
 pub struct OpusFileStream<R: ReadSeek, T: StandardSample> {
@@ -35,7 +38,17 @@ impl<R: ReadSeek, T: StandardSample> OpusFileStream<R, T> {
     /// # Errors
     /// The data is not Ogg Opus, or reading fails.
     pub fn new(reader: R) -> Result<Self, AudioIOError> {
-        let inner = StreamedOpusFile::new(reader)?;
+        Self::new_with_options(reader, OpusReadOptions::default())
+    }
+
+    /// Create a stream that decodes at the rate `options` picks. The stream's frames, lengths
+    /// and seeks are counted at that rate.
+    ///
+    /// # Errors
+    /// `options` names a rate Opus cannot decode to, the data is not Ogg Opus, or reading
+    /// fails.
+    pub fn new_with_options(reader: R, options: OpusReadOptions) -> Result<Self, AudioIOError> {
+        let inner = StreamedOpusFile::with_options(reader, std::path::PathBuf::new(), options)?;
         let format = file_format(inner.sample_rate(), inner.num_channels())?;
         Ok(Self {
             inner,
@@ -61,7 +74,7 @@ impl<R: ReadSeek, T: StandardSample> OpusFileStream<R, T> {
         AudioStreamReader::reset(&mut self.inner)
     }
 
-    /// Sample rate in Hz: always 48 000. The same as `format().sample_rate`.
+    /// Sample rate in Hz: the decode rate. The same as `format().sample_rate`.
     pub fn sample_rate(&self) -> NonZeroU32 {
         self.format.sample_rate
     }
@@ -95,6 +108,17 @@ impl<T: StandardSample + 'static> OpusFileStream<BufReader<File>, T> {
     /// The file cannot be read or is not Ogg Opus.
     pub fn open<P: AsRef<Path>>(path: P) -> Result<Self, AudioIOError> {
         Self::new(BufReader::new(File::open(path)?))
+    }
+
+    /// Open an Ogg Opus file by path, decoding at the rate `options` picks.
+    ///
+    /// # Errors
+    /// As [`new_with_options`](Self::new_with_options), or the file cannot be read.
+    pub fn open_with_options<P: AsRef<Path>>(
+        path: P,
+        options: OpusReadOptions,
+    ) -> Result<Self, AudioIOError> {
+        Self::new_with_options(BufReader::new(File::open(path)?), options)
     }
 }
 

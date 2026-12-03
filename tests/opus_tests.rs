@@ -7,7 +7,7 @@ use std::num::NonZeroUsize;
 use std::time::Duration;
 
 use audio_samples::AudioSamples;
-use audio_samples_io::opus::OPUS_INPUT_RATES;
+use audio_samples_io::opus::{OPUS_INPUT_RATES, OpusReadOptions};
 use audio_samples_streaming::{
     AudioFormat, AudioSink, AudioStream, Generator, MemoryStream, OpusFileSink, OpusFileStream,
 };
@@ -20,11 +20,12 @@ fn tone(sample_rate: u32, channels: u32) -> AudioSamples<'static, f32> {
         .unwrap()
 }
 
-/// Encode `audio` to Ogg Opus bytes in chunks of 1000 frames.
+/// Encode `audio` to Ogg Opus bytes at its own sample rate.
 fn encode(audio: &AudioSamples<'static, f32>) -> Vec<u8> {
     let mut out = Vec::new();
     let channels = audio.num_channels().get() as u16;
-    let sink = OpusFileSink::<_, f32>::new(&mut out, channels, 48_000).unwrap();
+    let rate = audio.sample_rate().get();
+    let sink = OpusFileSink::<_, f32>::new(&mut out, channels, rate).unwrap();
     MemoryStream::new(audio.clone()).write_to(sink).unwrap();
     out
 }
@@ -96,7 +97,7 @@ fn audio_at_an_unsupported_rate_is_an_error() {
 }
 
 #[test]
-fn every_input_rate_writes_and_reads_back_at_48_khz() {
+fn every_input_rate_reads_back_at_its_own_rate() {
     for rate in OPUS_INPUT_RATES {
         for channels in [1, 2] {
             let audio = tone(rate, channels);
@@ -109,15 +110,50 @@ fn every_input_rate_writes_and_reads_back_at_48_khz() {
                 .unwrap()
                 .read_to_end()
                 .unwrap();
-            assert_eq!(decoded.sample_rate().get(), 48_000, "{rate} Hz");
+            assert_eq!(decoded.sample_rate().get(), rate, "{rate} Hz");
             assert_eq!(decoded.num_channels().get(), channels, "{rate} Hz");
             assert_eq!(
                 decoded.samples_per_channel().get(),
-                frames * (48_000 / rate as usize),
+                frames,
                 "{rate} Hz, {channels} channels"
             );
         }
     }
+}
+
+#[test]
+fn explicit_decode_rate_scales_the_frames() {
+    let audio = tone(16_000, 1);
+    let frames = audio.samples_per_channel().get();
+    let bytes = encode(&audio);
+
+    let at_header = OpusFileStream::<_, f32>::new(Cursor::new(bytes.clone())).unwrap();
+    assert_eq!(at_header.sample_rate().get(), 16_000);
+    assert_eq!(at_header.total_frames(), frames);
+
+    let options = OpusReadOptions {
+        sample_rate: Some(48_000),
+    };
+    let mut at_48k =
+        OpusFileStream::<_, f32>::new_with_options(Cursor::new(bytes.clone()), options).unwrap();
+    assert_eq!(at_48k.sample_rate().get(), 48_000);
+    assert_eq!(at_48k.format().sample_rate.get(), 48_000);
+    assert_eq!(at_48k.total_frames(), frames * 3);
+    at_48k.seek_to_frame(frames).unwrap();
+    assert_eq!(at_48k.remaining_frames(), frames * 2);
+    let decoded = at_48k.read_to_end().unwrap();
+    assert_eq!(decoded.samples_per_channel().get(), frames * 2);
+
+    let path = std::env::temp_dir().join("ass_opts_16k.opus");
+    std::fs::write(&path, &bytes).unwrap();
+    let opened = OpusFileStream::<_, f32>::open_with_options(&path, options).unwrap();
+    assert_eq!(opened.total_frames(), frames * 3);
+
+    let bad = OpusReadOptions {
+        sample_rate: Some(44_100),
+    };
+    assert!(OpusFileStream::<_, f32>::new_with_options(Cursor::new(bytes), bad).is_err());
+    assert!(OpusFileStream::<_, f32>::open_with_options(&path, bad).is_err());
 }
 
 #[test]

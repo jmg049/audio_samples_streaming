@@ -244,7 +244,7 @@ fn main() -> StreamingResult<()> {
 | `WavFileStream`    | Reads WAV                                | `wav`        |
 | `FlacFileStream`   | Reads FLAC                               | `flac`       |
 | `AiffFileStream`   | Reads AIFF and AIFF-C                    | `aiff`       |
-| `OpusFileStream`   | Reads Ogg Opus, always at 48 kHz         | `opus`       |
+| `OpusFileStream`   | Reads Ogg Opus at its written rate       | `opus`       |
 | `DeviceCapture`    | Records from an input device (`f32`)     | `device`     |
 | `ResampledStream`  | Converts a source's sample rate          | `resampling` |
 | `Filtered`         | Runs a source through an IIR filter      | `filter`     |

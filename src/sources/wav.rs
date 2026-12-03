@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::io::BufReader;
+use std::io::{BufReader, Read};
 use std::marker::PhantomData;
 use std::num::NonZeroU32;
 use std::path::Path;
@@ -8,10 +8,10 @@ use audio_samples::AudioSamples;
 use audio_samples::traits::StandardSample;
 use audio_samples_io::ReadSeek;
 use audio_samples_io::error::AudioIOError;
-use audio_samples_io::traits::AudioStreamReader;
 use audio_samples_io::wav::StreamedWavFile;
 
 use crate::format::AudioFormat;
+use crate::sources::file_format;
 use crate::sources::full_read::FullRead;
 use crate::traits::AudioStream;
 
@@ -19,7 +19,7 @@ use crate::traits::AudioStream;
 ///
 /// Wraps [`StreamedWavFile`] from `audio_samples_io`. The file is parsed on construction;
 /// audio data is read one chunk at a time via [`fill_chunk`](AudioStream::fill_chunk).
-pub struct WavFileStream<R: ReadSeek, T: StandardSample> {
+pub struct WavFileStream<R: Read, T: StandardSample> {
     inner: StreamedWavFile<FullRead<R>>,
     format: AudioFormat,
     _marker: PhantomData<T>,
@@ -29,13 +29,33 @@ impl<R: ReadSeek, T: StandardSample> WavFileStream<R, T> {
     /// Create a stream from any `Read + Seek` source.
     pub fn new(reader: R) -> Result<Self, AudioIOError> {
         let inner = StreamedWavFile::new(FullRead(reader))?;
-        let (rate, channels) = (
-            AudioStreamReader::sample_rate(&inner),
-            AudioStreamReader::num_channels(&inner),
-        );
-        let format = AudioFormat::new(rate, u32::from(channels)).map_err(|e| {
-            AudioIOError::corrupted_data_simple("Invalid audio format", e.to_string())
-        })?;
+        let format = file_format(inner.sample_rate(), inner.num_channels())?;
+        Ok(Self {
+            inner,
+            format,
+            _marker: PhantomData,
+        })
+    }
+
+    /// Seek to a specific frame position within the file.
+    pub fn seek_to_frame(&mut self, frame: usize) -> Result<(), AudioIOError> {
+        self.inner.seek_to_frame(frame)
+    }
+
+    /// Reset to the beginning of the audio data.
+    pub fn reset(&mut self) -> Result<(), AudioIOError> {
+        self.inner.reset()
+    }
+}
+
+impl<R: Read, T: StandardSample> WavFileStream<R, T> {
+    /// Create a stream from a source that cannot seek, such as a pipe, standard input or a
+    /// socket. Reading stops at the end the header gives, or at the end of the data if the
+    /// header gives none. In that case `total_frames` is a very large number, not the real
+    /// length. There is no `seek_to_frame` or `reset`.
+    pub fn new_forward_only(reader: R) -> Result<Self, AudioIOError> {
+        let inner = StreamedWavFile::new_forward_only(FullRead(reader))?;
+        let format = file_format(inner.sample_rate(), inner.num_channels())?;
         Ok(Self {
             inner,
             format,
@@ -51,16 +71,6 @@ impl<R: ReadSeek, T: StandardSample> WavFileStream<R, T> {
     /// Number of channels in the file. The same as `format().channels`.
     pub fn num_channels(&self) -> NonZeroU32 {
         self.format.channels
-    }
-
-    /// Seek to a specific frame position within the file.
-    pub fn seek_to_frame(&mut self, frame: usize) -> Result<(), AudioIOError> {
-        self.inner.seek_to_frame(frame)
-    }
-
-    /// Reset to the beginning of the audio data.
-    pub fn reset(&mut self) -> Result<(), AudioIOError> {
-        self.inner.reset()
     }
 
     /// Total frames in the file.
@@ -82,7 +92,7 @@ impl<T: StandardSample + 'static> WavFileStream<BufReader<File>, T> {
     }
 }
 
-impl<R: ReadSeek, T: StandardSample + 'static> AudioStream for WavFileStream<R, T> {
+impl<R: Read, T: StandardSample + 'static> AudioStream for WavFileStream<R, T> {
     type Sample = T;
     type Error = AudioIOError;
 

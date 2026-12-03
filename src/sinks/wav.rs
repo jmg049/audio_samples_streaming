@@ -1,16 +1,19 @@
 use std::fs::File;
-use std::io::BufWriter;
+use std::io::{BufWriter, Write};
 use std::marker::PhantomData;
 use std::path::Path;
 
 use audio_samples::AudioSamples;
 use audio_samples::traits::StandardSample;
+use audio_samples_io::ValidatedSampleType;
 use audio_samples_io::WriteSeek;
 use audio_samples_io::error::AudioIOError;
 use audio_samples_io::traits::AudioStreamWrite;
 use audio_samples_io::traits::AudioStreamWriter;
-use audio_samples_io::wav::StreamedWavWriter;
+use audio_samples_io::wav::{StreamedWavWriter, WavSink};
 
+use crate::error::{StreamingError, StreamingResult};
+use crate::format::AudioFormat;
 use crate::traits::AudioSink;
 
 /// An [`AudioSink`] that encodes frames into a WAV file incrementally.
@@ -168,4 +171,97 @@ fn check_rate(sample_rate: u32) -> Result<(), AudioIOError> {
         return Err(AudioIOError::unsupported_format("a sample rate of 0 Hz"));
     }
     Ok(())
+}
+
+/// An [`AudioSink`] that writes WAV to a destination that cannot seek, such as standard
+/// output, a pipe or a socket.
+///
+/// [`WavFileSink`] goes back to the header at the end to write the sizes. This sink cannot,
+/// so it writes the header first:
+///
+/// - With a known length, the header holds the exact sizes, and
+///   [`finalize`](AudioSink::finalize) returns an error unless exactly that many frames were
+///   written. More frames than that are refused.
+/// - Without one, the header gives the sizes as `0xFFFFFFFF`, which means "until the end of
+///   the data". Most readers accept this, including
+///   [`WavFileStream::new_forward_only`](crate::sources::wav::WavFileStream::new_forward_only),
+///   but it is not standard WAV.
+///
+/// The file holds the sample type `T`.
+///
+/// ```
+/// use audio_samples::nzu;
+/// use audio_samples_streaming::sinks::wav::WavPipeSink;
+/// use audio_samples_streaming::{AudioFormat, AudioSink, AudioStream, Generator};
+/// use std::time::Duration;
+///
+/// // Write a tone to a `Vec`, which stands in for standard output here.
+/// let tone = Generator::<i16, _>::sine(AudioFormat::new(8_000, 1)?, 440.0, 0.5)
+///     .take(Duration::from_millis(100));
+/// let sink = WavPipeSink::new(Vec::new(), tone.format(), None)?;
+/// tone.write_to(sink)?;
+/// # Ok::<(), audio_samples_streaming::StreamingError>(())
+/// ```
+pub struct WavPipeSink<W: Write, T: StandardSample> {
+    inner: WavSink<W>,
+    sample_rate: u32,
+    _marker: PhantomData<T>,
+}
+
+impl<W: Write, T: StandardSample + 'static> WavPipeSink<W, T> {
+    /// A sink that writes WAV of `format` and sample type `T` to `writer`. Pass the number of
+    /// frames to come if you know it, or `None`.
+    ///
+    /// # Errors
+    /// WAV cannot hold `T` or the channel count, or writing the header fails.
+    pub fn new(writer: W, format: AudioFormat, frames: Option<usize>) -> StreamingResult<Self> {
+        let sample_type = ValidatedSampleType::try_from(T::SAMPLE_TYPE)
+            .map_err(|_| StreamingError::Unsupported("sample type in WAV".into()))?;
+        let sample_rate = format.sample_rate.get();
+        let inner = WavSink::new(
+            writer,
+            format.channels_u16()?,
+            sample_rate,
+            sample_type,
+            frames,
+        )?;
+        Ok(Self {
+            inner,
+            sample_rate,
+            _marker: PhantomData,
+        })
+    }
+
+    /// Total frames written so far.
+    pub fn frames_written(&self) -> usize {
+        self.inner.frames_written()
+    }
+}
+
+impl<W: Write, T: StandardSample + 'static> AudioSink for WavPipeSink<W, T> {
+    type Sample = T;
+    type Error = AudioIOError;
+
+    fn write_chunk(&mut self, chunk: &AudioSamples<'static, T>) -> Result<(), AudioIOError> {
+        if chunk.sample_rate().get() != self.sample_rate {
+            return Err(AudioIOError::corrupted_data_simple(
+                "Sample rate mismatch",
+                format!(
+                    "sink is {} Hz, chunk is {} Hz",
+                    self.sample_rate,
+                    chunk.sample_rate()
+                ),
+            ));
+        }
+        self.inner.write_frames(chunk)?;
+        Ok(())
+    }
+
+    fn flush(&mut self) -> Result<(), AudioIOError> {
+        AudioStreamWriter::flush(&mut self.inner)
+    }
+
+    fn finalize(mut self) -> Result<(), AudioIOError> {
+        AudioStreamWriter::finalize(&mut self.inner)
+    }
 }

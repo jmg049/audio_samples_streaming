@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- `WavFileStream`, `FlacFileStream` and `AiffFileStream` have `new_forward_only`, which reads from a source that cannot seek
+- `WavPipeSink` writes WAV to a destination that cannot seek, with a known or unknown length
 - `pipeline::Run` moves a source into a sink with a stop handle, a time limit and progress reports, and returns a `RunSummary` with the frames and why it ended (`RunEnd`)
 - `MemoryStream` reads audio in memory; `Generator` makes audio with a function, with `sine` and `silence` ready-made
 - `Tee` writes each chunk to several sinks

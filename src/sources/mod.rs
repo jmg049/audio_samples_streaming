@@ -28,3 +28,17 @@ pub use wav::WavFileStream;
 
 #[cfg(any(feature = "wav", feature = "aiff"))]
 mod full_read;
+
+/// The format a file's header gives, or an error if it gives a rate or channel count of zero.
+#[cfg(any(feature = "wav", feature = "flac", feature = "aiff"))]
+fn file_format(
+    sample_rate: u32,
+    channels: u16,
+) -> Result<crate::AudioFormat, audio_samples_io::error::AudioIOError> {
+    crate::AudioFormat::new(sample_rate, u32::from(channels)).map_err(|e| {
+        audio_samples_io::error::AudioIOError::corrupted_data_simple(
+            "Invalid audio format",
+            e.to_string(),
+        )
+    })
+}

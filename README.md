@@ -250,6 +250,7 @@ fn main() -> StreamingResult<()> {
 | `Tee`              | Writes each chunk to several sinks       |              |
 | `FileSink`         | Writes WAV or FLAC                       | `wav`, `flac` |
 | `WavFileSink`      | Writes WAV in a chosen sample type       | `wav`        |
+| `WavPipeSink`      | Writes WAV to a pipe, standard output or socket | `wav` |
 | `FlacFileSink`     | Writes FLAC, 16 or 24 bits               | `flac`       |
 | `DevicePlayback`   | Plays to an output device (`f32`)        | `device`     |
 | `RodioSource`      | Gives a source (`f32`) to rodio          | `rodio`      |
@@ -257,7 +258,8 @@ fn main() -> StreamingResult<()> {
 | `AsyncAudioSink`   | Makes a sink a `futures_sink::Sink`      | `async`      |
 
 The types for one file format also read and write any `Read + Seek` or `Write + Seek`
-value. Any type that implements `AudioStream` gets `resample`, `process`, `take`, `save`,
+value. `new_forward_only` reads WAV, FLAC or AIFF from a value that is only `Read`, such
+as standard input or a socket, and `WavPipeSink` writes WAV to one that is only `Write`. Any type that implements `AudioStream` gets `resample`, `process`, `take`, `save`,
 `play` and the rest.
 
 ---

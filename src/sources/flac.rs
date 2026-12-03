@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::io::BufReader;
+use std::io::{BufReader, Read};
 use std::marker::PhantomData;
 use std::num::NonZeroU32;
 use std::path::Path;
@@ -12,6 +12,7 @@ use audio_samples_io::flac::StreamedFlacFile;
 use audio_samples_io::traits::AudioStreamReader;
 
 use crate::format::AudioFormat;
+use crate::sources::file_format;
 use crate::traits::AudioStream;
 
 /// An [`AudioStream`] that decodes frames from a FLAC file on demand.
@@ -20,7 +21,7 @@ use crate::traits::AudioStream;
 /// construction and FLAC frames are decoded incrementally as
 /// [`fill_chunk`](AudioStream::fill_chunk) consumes them, so memory stays bounded by
 /// one FLAC block regardless of file length.
-pub struct FlacFileStream<R: ReadSeek, T: StandardSample> {
+pub struct FlacFileStream<R: Read, T: StandardSample> {
     inner: StreamedFlacFile<R>,
     format: AudioFormat,
     _marker: PhantomData<T>,
@@ -29,14 +30,30 @@ pub struct FlacFileStream<R: ReadSeek, T: StandardSample> {
 impl<R: ReadSeek, T: StandardSample> FlacFileStream<R, T> {
     /// Create a stream from any `Read + Seek` source.
     pub fn new(reader: R) -> Result<Self, AudioIOError> {
+        Self::from_reader(reader)
+    }
+
+    /// Seek to a specific frame position (0-indexed).
+    pub fn seek_to_frame(&mut self, frame: usize) -> Result<(), AudioIOError> {
+        AudioStreamReader::seek_to_frame(&mut self.inner, frame)
+    }
+
+    /// Reset to the beginning of the audio data.
+    pub fn reset(&mut self) -> Result<(), AudioIOError> {
+        AudioStreamReader::reset(&mut self.inner)
+    }
+}
+
+impl<R: Read, T: StandardSample> FlacFileStream<R, T> {
+    /// Create a stream from a source that cannot seek, such as a pipe, standard input or a
+    /// socket. There is no `seek_to_frame` or `reset`.
+    pub fn new_forward_only(reader: R) -> Result<Self, AudioIOError> {
+        Self::from_reader(reader)
+    }
+
+    fn from_reader(reader: R) -> Result<Self, AudioIOError> {
         let inner = StreamedFlacFile::new(reader)?;
-        let (rate, channels) = (
-            AudioStreamReader::sample_rate(&inner),
-            AudioStreamReader::num_channels(&inner),
-        );
-        let format = AudioFormat::new(rate, u32::from(channels)).map_err(|e| {
-            AudioIOError::corrupted_data_simple("Invalid audio format", e.to_string())
-        })?;
+        let format = file_format(inner.sample_rate(), inner.num_channels())?;
         Ok(Self {
             inner,
             format,
@@ -56,22 +73,12 @@ impl<R: ReadSeek, T: StandardSample> FlacFileStream<R, T> {
 
     /// Total frames in the file.
     pub fn total_frames(&self) -> usize {
-        AudioStreamReader::total_frames(&self.inner)
+        self.inner.total_frames()
     }
 
     /// Frames remaining from the current position.
     pub fn remaining_frames(&self) -> usize {
-        AudioStreamReader::remaining_frames(&self.inner)
-    }
-
-    /// Seek to a specific frame position (0-indexed).
-    pub fn seek_to_frame(&mut self, frame: usize) -> Result<(), AudioIOError> {
-        AudioStreamReader::seek_to_frame(&mut self.inner, frame)
-    }
-
-    /// Reset to the beginning of the audio data.
-    pub fn reset(&mut self) -> Result<(), AudioIOError> {
-        AudioStreamReader::reset(&mut self.inner)
+        self.inner.remaining_frames()
     }
 }
 
@@ -83,7 +90,7 @@ impl<T: StandardSample + 'static> FlacFileStream<BufReader<File>, T> {
     }
 }
 
-impl<R: ReadSeek, T: StandardSample + 'static> AudioStream for FlacFileStream<R, T> {
+impl<R: Read, T: StandardSample + 'static> AudioStream for FlacFileStream<R, T> {
     type Sample = T;
     type Error = AudioIOError;
 
@@ -95,7 +102,7 @@ impl<R: ReadSeek, T: StandardSample + 'static> AudioStream for FlacFileStream<R,
         &mut self,
         buffer: &mut AudioSamples<'static, T>,
     ) -> Result<Option<usize>, Self::Error> {
-        if AudioStreamReader::remaining_frames(&self.inner) == 0 {
+        if self.inner.remaining_frames() == 0 {
             return Ok(None);
         }
 

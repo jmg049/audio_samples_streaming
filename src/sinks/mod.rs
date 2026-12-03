@@ -16,4 +16,4 @@ pub use device::DevicePlayback;
 pub use flac::FlacFileSink;
 pub use tee::Tee;
 #[cfg(feature = "wav")]
-pub use wav::WavFileSink;
+pub use wav::{WavFileSink, WavPipeSink};

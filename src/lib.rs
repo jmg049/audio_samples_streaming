@@ -35,6 +35,14 @@
 #![cfg_attr(not(feature = "wav"), doc = "| `WavFileStream` | source | `wav` |")]
 #![cfg_attr(feature = "wav", doc = "| [`WavFileSink`] | sink | `wav` |")]
 #![cfg_attr(not(feature = "wav"), doc = "| `WavFileSink` | sink | `wav` |")]
+#![cfg_attr(
+    feature = "wav",
+    doc = "| [`WavPipeSink`] | sink that does not seek | `wav` |"
+)]
+#![cfg_attr(
+    not(feature = "wav"),
+    doc = "| `WavPipeSink` | sink that does not seek | `wav` |"
+)]
 #![cfg_attr(feature = "flac", doc = "| [`FlacFileStream`] | source | `flac` |")]
 #![cfg_attr(not(feature = "flac"), doc = "| `FlacFileStream` | source | `flac` |")]
 #![cfg_attr(feature = "flac", doc = "| [`FlacFileSink`] | sink | `flac` |")]
@@ -209,7 +217,7 @@ pub use resample::ResampledStream;
 #[cfg(feature = "flac")]
 pub use sinks::FlacFileSink;
 #[cfg(feature = "wav")]
-pub use sinks::WavFileSink;
+pub use sinks::{WavFileSink, WavPipeSink};
 #[cfg(feature = "aiff")]
 pub use sources::AiffFileStream;
 #[cfg(feature = "flac")]

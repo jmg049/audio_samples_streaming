@@ -24,6 +24,22 @@ impl Read for Pipe<'_> {
     }
 }
 
+/// A reader that can seek and returns at most 7 bytes a read.
+struct Trickle(std::io::Cursor<Vec<u8>>);
+
+impl Read for Trickle {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = buf.len().min(7);
+        self.0.read(&mut buf[..n])
+    }
+}
+
+impl std::io::Seek for Trickle {
+    fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.0.seek(pos)
+    }
+}
+
 /// A writer with no `Seek`.
 #[derive(Default)]
 struct Out(Vec<u8>);
@@ -131,4 +147,22 @@ fn pipeline_into_a_pipe() {
     );
     let source = WavFileStream::<_, i16>::new_forward_only(Pipe(&out.0)).unwrap();
     assert_eq!(read_all(source), audio.to_interleaved_vec().to_vec());
+}
+
+#[test]
+fn short_reads_from_a_seekable_source() {
+    let audio = tone();
+    let expected = audio.to_interleaved_vec().to_vec();
+    let dir = std::env::temp_dir();
+    for name in ["ass_trickle.wav", "ass_trickle.aiff"] {
+        let path = dir.join(name);
+        audio_samples_io::write(&path, &audio).unwrap();
+        let reader = Trickle(std::io::Cursor::new(std::fs::read(&path).unwrap()));
+        let got = if name.ends_with("wav") {
+            read_all(WavFileStream::<_, i16>::new(reader).unwrap())
+        } else {
+            read_all(AiffFileStream::<_, i16>::new(reader).unwrap())
+        };
+        assert_eq!(got, expected, "{name}");
+    }
 }

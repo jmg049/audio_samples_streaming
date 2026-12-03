@@ -12,7 +12,6 @@ use audio_samples_io::error::AudioIOError;
 
 use crate::format::AudioFormat;
 use crate::sources::file_format;
-use crate::sources::full_read::FullRead;
 use crate::traits::AudioStream;
 
 /// An [`AudioStream`] that reads frames from an AIFF/AIFF-C file on demand.
@@ -21,7 +20,7 @@ use crate::traits::AudioStream;
 /// parsed on construction; audio data is read one chunk at a time via
 /// [`fill_chunk`](AudioStream::fill_chunk).
 pub struct AiffFileStream<R: Read, T: StandardSample> {
-    inner: StreamedAiffFile<FullRead<R>>,
+    inner: StreamedAiffFile<R>,
     format: AudioFormat,
     _marker: PhantomData<T>,
 }
@@ -29,7 +28,7 @@ pub struct AiffFileStream<R: Read, T: StandardSample> {
 impl<R: ReadSeek, T: StandardSample> AiffFileStream<R, T> {
     /// Create a stream from any `Read + Seek` source.
     pub fn new(reader: R) -> Result<Self, AudioIOError> {
-        let inner = StreamedAiffFile::new(FullRead(reader))?;
+        let inner = StreamedAiffFile::new(reader)?;
         let format = file_format(inner.sample_rate(), inner.num_channels())?;
         Ok(Self {
             inner,
@@ -55,7 +54,7 @@ impl<R: Read, T: StandardSample> AiffFileStream<R, T> {
     /// header gives none. In that case `total_frames` is a very large number, not the real
     /// length. There is no `seek_to_frame` or `reset`.
     pub fn new_forward_only(reader: R) -> Result<Self, AudioIOError> {
-        let inner = StreamedAiffFile::new_forward_only(FullRead(reader))?;
+        let inner = StreamedAiffFile::new_forward_only(reader)?;
         let format = file_format(inner.sample_rate(), inner.num_channels())?;
         Ok(Self {
             inner,

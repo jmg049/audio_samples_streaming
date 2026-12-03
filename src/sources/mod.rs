@@ -26,9 +26,6 @@ pub use memory::MemoryStream;
 #[cfg(feature = "wav")]
 pub use wav::WavFileStream;
 
-#[cfg(any(feature = "wav", feature = "aiff"))]
-mod full_read;
-
 /// The format a file's header gives, or an error if it gives a rate or channel count of zero.
 #[cfg(any(feature = "wav", feature = "flac", feature = "aiff"))]
 fn file_format(

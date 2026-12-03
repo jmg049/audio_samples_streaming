@@ -12,7 +12,6 @@ use audio_samples_io::wav::StreamedWavFile;
 
 use crate::format::AudioFormat;
 use crate::sources::file_format;
-use crate::sources::full_read::FullRead;
 use crate::traits::AudioStream;
 
 /// An [`AudioStream`] that reads frames from a WAV file on demand.
@@ -20,7 +19,7 @@ use crate::traits::AudioStream;
 /// Wraps [`StreamedWavFile`] from `audio_samples_io`. The file is parsed on construction;
 /// audio data is read one chunk at a time via [`fill_chunk`](AudioStream::fill_chunk).
 pub struct WavFileStream<R: Read, T: StandardSample> {
-    inner: StreamedWavFile<FullRead<R>>,
+    inner: StreamedWavFile<R>,
     format: AudioFormat,
     _marker: PhantomData<T>,
 }
@@ -28,7 +27,7 @@ pub struct WavFileStream<R: Read, T: StandardSample> {
 impl<R: ReadSeek, T: StandardSample> WavFileStream<R, T> {
     /// Create a stream from any `Read + Seek` source.
     pub fn new(reader: R) -> Result<Self, AudioIOError> {
-        let inner = StreamedWavFile::new(FullRead(reader))?;
+        let inner = StreamedWavFile::new(reader)?;
         let format = file_format(inner.sample_rate(), inner.num_channels())?;
         Ok(Self {
             inner,
@@ -54,7 +53,7 @@ impl<R: Read, T: StandardSample> WavFileStream<R, T> {
     /// header gives none. In that case `total_frames` is a very large number, not the real
     /// length. There is no `seek_to_frame` or `reset`.
     pub fn new_forward_only(reader: R) -> Result<Self, AudioIOError> {
-        let inner = StreamedWavFile::new_forward_only(FullRead(reader))?;
+        let inner = StreamedWavFile::new_forward_only(reader)?;
         let format = file_format(inner.sample_rate(), inner.num_channels())?;
         Ok(Self {
             inner,

@@ -71,6 +71,7 @@ All notable changes to this project will be documented in this file.
 - `WavFileSink` rejects a chunk with another sample rate, and a sample rate of 0
 - `RodioSource::current_span_len` is `None`; it was 0 at the start and then the wrong unit
 - `AsyncAudioStream` ends after an error instead of repeating it
+- `DeviceCapture::xruns` no longer counts an overrun the driver reports while the stream starts, before the first block arrives; it loses none of the delivered audio. On a busy machine one in two opens of a USB microphone reported a dropout this way
 
 ## v0.1.0
 

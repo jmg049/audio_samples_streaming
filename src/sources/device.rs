@@ -85,7 +85,6 @@ impl DeviceCapture {
             open(&supported, options.latency, |config, capacity, link| {
                 for_format!(format, build_input(device, config, capacity, link))
             })?;
-        link.active.store(true, Ordering::Release);
         Ok(Self {
             control: DeviceControl::new(stream, Arc::clone(&link)),
             consumer,
@@ -112,10 +111,11 @@ impl DeviceCapture {
         self.channels
     }
 
-    /// Number of capture overflows since the stream was opened.
+    /// Number of gaps in the captured audio since the device delivered its first block.
     ///
-    /// An overflow means the ring buffer was full when the callback fired and samples
-    /// were dropped. Ask for a longer period or reduce processing load to eliminate xruns.
+    /// A gap is counted when the ring buffer was full and the newest samples were dropped,
+    /// because `fill_chunk` was not called often enough, or when the driver overran because its
+    /// thread did not run in time. Read more often, ask for a longer period, or reduce load.
     pub fn xruns(&self) -> u32 {
         self.control.xruns()
     }
@@ -240,19 +240,35 @@ where
         config,
         move |data: &[T], _| {
             try_set_rt_priority(&rt_once);
-            let n = producer.slots().min(data.len());
-            if n < data.len() {
-                link.count_xrun();
-            }
-            if let Ok(chunk) = producer.write_chunk_uninit(n) {
-                chunk.fill_from_iter(data.iter().map(|&s| f32::from_sample(s)));
-            }
-            link.notify();
+            capture_block(&mut producer, &link, data);
         },
         move |e| errors.report(e),
         None,
     )?;
     Ok((stream, consumer))
+}
+
+/// Queue one block from the device callback. What does not fit is dropped and counted.
+///
+/// Xruns count from the first block on: one the driver reports while the stream starts loses
+/// no audio from what is delivered.
+#[inline]
+fn capture_block<T>(producer: &mut rtrb::Producer<f32>, link: &Link, data: &[T])
+where
+    T: cpal::SizedSample,
+    f32: FromSample<T>,
+{
+    if !link.active.load(Ordering::Relaxed) {
+        link.active.store(true, Ordering::Release);
+    }
+    let n = producer.slots().min(data.len());
+    if n < data.len() {
+        link.count_xrun();
+    }
+    if let Ok(chunk) = producer.write_chunk_uninit(n) {
+        chunk.fill_from_iter(data.iter().map(|&s| f32::from_sample(s)));
+    }
+    link.notify();
 }
 
 #[cfg(test)]
@@ -266,5 +282,25 @@ mod tests {
         assert!(check_format(&mono, 1, 48_000).is_ok());
         assert!(check_format(&mono, 2, 48_000).is_err());
         assert!(check_format(&mono, 1, 44_100).is_err());
+    }
+
+    #[test]
+    fn an_xrun_before_the_first_block_is_not_a_dropout() {
+        let xruns = |link: &Link| link.xruns.load(Ordering::Relaxed);
+        let link = Link::new();
+        let (mut producer, consumer) = rtrb::RingBuffer::new(16);
+        // The driver can overrun while the stream starts, before any audio is delivered.
+        link.report(cpal::Error::new(cpal::ErrorKind::Xrun));
+        assert_eq!(xruns(&link), 0);
+
+        capture_block(&mut producer, &link, &[1i16; 4]);
+        assert_eq!(consumer.slots(), 4);
+        link.report(cpal::Error::new(cpal::ErrorKind::Xrun));
+        assert_eq!(xruns(&link), 1);
+
+        // A block that does not fit is cut short and counted.
+        capture_block(&mut producer, &link, &[1i16; 16]);
+        assert_eq!(consumer.slots(), 16);
+        assert_eq!(xruns(&link), 2);
     }
 }

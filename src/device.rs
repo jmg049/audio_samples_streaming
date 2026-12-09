@@ -29,7 +29,8 @@ pub(crate) struct Link {
     pub(crate) stop: StopHandle,
     failed: AtomicBool,
     error: Mutex<Option<cpal::Error>>,
-    /// Whether a shortage in the callback is an xrun.
+    /// Whether a shortage in the callback, or a driver xrun, is counted. A capture sets it at its
+    /// first block, a playback while audio is queued.
     pub(crate) active: AtomicBool,
     pub(crate) xruns: AtomicU32,
     /// Time from a playback callback until its block has been heard, in nanoseconds.

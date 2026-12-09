@@ -197,6 +197,28 @@ mod tests {
     }
 
     #[test]
+    fn a_lost_device_ends_a_waiting_read_and_write() {
+        let (mut producer, mut consumer) = rtrb::RingBuffer::new(8);
+        for _ in 0..8 {
+            producer.push(0.0).unwrap();
+        }
+        let link = Arc::new(Link::new());
+        let device = Arc::clone(&link);
+        // As cpal's error callback does when the device is unplugged.
+        let thread = thread::spawn(move || {
+            thread::sleep(std::time::Duration::from_millis(50));
+            device.report(cpal::Error::new(cpal::ErrorKind::DeviceNotAvailable));
+        });
+        let start = Instant::now();
+        let lost = |r| matches!(r, Err(StreamingError::Device(e)) if e.kind() == cpal::ErrorKind::DeviceNotAvailable);
+        assert!(lost(pop_all(&mut consumer, &link, 1, &mut [0.0; 64])));
+        assert!(start.elapsed() < std::time::Duration::from_secs(1));
+        thread.join().unwrap();
+        assert!(lost(push_all(&mut producer, &link, 1, &ramp(64))));
+        assert!(lost(drain(&producer, &link)));
+    }
+
+    #[test]
     fn a_pause_is_an_error_or_a_wait() {
         let (mut producer, mut consumer) = rtrb::RingBuffer::new(8);
         let link = Arc::new(Link::with_stall(std::time::Duration::from_millis(30)));

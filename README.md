@@ -271,8 +271,11 @@ as standard input or a socket, and `WavPipeSink` writes WAV to one that is only 
 - **Latency.** `from_default_input` and `from_default_output` take the time you
   want between device callbacks. Shorter times lower the delay and leave less time
   to process each chunk.
-- **Dropouts.** `xruns()` counts the times a capture buffer overflowed or a playback
-  buffer ran short. Silence before the first chunk and after a flush is not counted.
+- **Dropouts.** `xruns()` counts the gaps in the audio: a capture buffer that
+  overflowed, a playback buffer that ran short, or a driver whose thread ran late. A
+  capture that is read too slowly keeps the audio already queued and drops what arrives
+  after it. Silence before the first chunk and after a flush, and an overrun while a
+  capture starts, are not counted.
 - **Errors.** A lost device is an error from every later call, and so is one that moves
   no audio for five seconds. `take_error` returns an error the device recovered from.
 - **Format.** Playback does not resample. A chunk with a different sample rate is an

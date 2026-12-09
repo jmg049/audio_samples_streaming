@@ -14,7 +14,6 @@ use std::io::Cursor;
 use std::time::Duration;
 
 use audio_samples::AudioSamples;
-use audio_samples_io::OpenOptions;
 use audio_samples_io::traits::{AudioFile, AudioFileRead};
 use audio_samples_io::wav::chunks::ChunkID;
 use audio_samples_io::wav::list_info::InfoMetadata;
@@ -60,7 +59,7 @@ fn write(audio: AudioSamples<'static, i16>, sink: impl AudioSink<Sample = i16>) 
 fn check(name: &str, bytes: &[u8]) {
     let path = std::env::temp_dir().join(name);
     std::fs::write(&path, bytes).unwrap();
-    let wav = <WavFile as AudioFile>::open_with_options(&path, OpenOptions::default()).unwrap();
+    let wav = <WavFile as AudioFile>::open(&path).unwrap();
     let info = wav
         .list()
         .unwrap()

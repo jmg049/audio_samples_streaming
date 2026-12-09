@@ -9,8 +9,8 @@ use std::path::Path;
 
 use audio_samples::AudioSamples;
 use audio_samples::traits::StandardSample;
+use audio_samples_io::Format;
 use audio_samples_io::error::AudioIOError;
-use audio_samples_io::types::FileType;
 
 use crate::error::{StreamingError, StreamingResult};
 use crate::format::AudioFormat;
@@ -81,15 +81,15 @@ impl<T: StandardSample + 'static> FileStream<T> {
     /// The file cannot be read, or its type is not supported or not enabled.
     pub fn open<P: AsRef<Path>>(path: P) -> StreamingResult<Self> {
         let path = path.as_ref();
-        let reader = match FileType::detect(path) {
+        let reader = match detect(path) {
             #[cfg(feature = "wav")]
-            FileType::WAV => Reader::Wav(crate::WavFileStream::open(path)?),
+            Some(Format::Wav) => Reader::Wav(crate::WavFileStream::open(path)?),
             #[cfg(feature = "flac")]
-            FileType::FLAC => Reader::Flac(crate::FlacFileStream::open(path)?),
+            Some(Format::Flac) => Reader::Flac(crate::FlacFileStream::open(path)?),
             #[cfg(feature = "aiff")]
-            FileType::AIFF => Reader::Aiff(crate::AiffFileStream::open(path)?),
+            Some(Format::Aiff) => Reader::Aiff(crate::AiffFileStream::open(path)?),
             #[cfg(feature = "opus")]
-            FileType::Opus => Reader::Opus(crate::OpusFileStream::open(path)?),
+            Some(Format::Ogg) => Reader::Opus(crate::OpusFileStream::open(path)?),
             other => {
                 // A missing file is reported as such.
                 File::open(path)?;
@@ -182,9 +182,9 @@ impl<T: StandardSample + 'static> FileSink<T> {
     pub fn create<P: AsRef<Path>>(path: P, format: AudioFormat) -> StreamingResult<Self> {
         let path = path.as_ref();
         let (channels, rate) = (format.channels_u16()?, format.sample_rate.get());
-        Ok(Self(match FileType::from_path(path) {
+        Ok(Self(match Format::from_path(path) {
             #[cfg(feature = "wav")]
-            FileType::WAV => {
+            Some(Format::Wav) => {
                 let sample_type =
                     audio_samples_io::ValidatedSampleType::try_from(T::SAMPLE_TYPE)
                         .map_err(|_| StreamingError::Unsupported("sample type in WAV".into()))?;
@@ -196,9 +196,9 @@ impl<T: StandardSample + 'static> FileSink<T> {
                 )?)
             }
             #[cfg(feature = "flac")]
-            FileType::FLAC => Writer::Flac(crate::FlacFileSink::create(path, channels, rate)?),
+            Some(Format::Flac) => Writer::Flac(crate::FlacFileSink::create(path, channels, rate)?),
             #[cfg(feature = "opus")]
-            FileType::Opus => Writer::Opus(crate::OpusFileSink::create(path, channels, rate)?),
+            Some(Format::Ogg) => Writer::Opus(crate::OpusFileSink::create(path, channels, rate)?),
             other => return Err(not_supported(other)),
         }))
     }
@@ -243,8 +243,22 @@ impl<T: StandardSample + 'static> AudioSink for FileSink<T> {
     }
 }
 
-fn not_supported(file_type: FileType) -> StreamingError {
+/// The format of the file at `path` from its first bytes, or from its extension when they
+/// match no known signature.
+fn detect(path: &Path) -> Option<Format> {
+    use std::io::Read;
+
+    let mut head = Vec::with_capacity(Format::MAGIC_LEN);
+    let sniffed = File::open(path)
+        .and_then(|f| f.take(Format::MAGIC_LEN as u64).read_to_end(&mut head))
+        .ok()
+        .and_then(|_| Format::detect(&head));
+    sniffed.or_else(|| Format::from_path(path))
+}
+
+fn not_supported(format: Option<Format>) -> StreamingError {
+    let name = format.map_or_else(|| "unknown".to_string(), |f| f.to_string());
     StreamingError::Unsupported(format!(
-        "{file_type:?} files (the type is unknown, or its feature is off)"
+        "{name} files (the type is unknown, or its feature is off)"
     ))
 }

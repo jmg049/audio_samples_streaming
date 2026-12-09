@@ -32,7 +32,7 @@ pub use opus::OpusFileStream;
 pub use wav::WavFileStream;
 
 /// The format a file's header gives, or an error if it gives a rate or channel count of zero.
-#[cfg(any(feature = "wav", feature = "flac", feature = "aiff", feature = "opus"))]
+#[cfg(any(feature = "wav", feature = "flac", feature = "aiff"))]
 fn file_format(
     sample_rate: u32,
     channels: u16,

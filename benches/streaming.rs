@@ -265,7 +265,11 @@ fn write_inner(c: &mut Criterion) -> BenchResult {
     group.throughput(Throughput::Elements(FRAMES as u64));
     time(&mut group, BenchmarkId::from_parameter("whole"), || {
         let mut out = Cursor::new(vec![]);
-        audio_samples_io::write_with(&mut out, &audio, audio_samples_io::types::FileType::FLAC)?;
+        audio_samples_io::write_to(
+            &mut out,
+            &audio,
+            &audio_samples_io::WriteOptions::default().format(audio_samples_io::Format::Flac),
+        )?;
         Ok::<_, Box<dyn Error>>(out.into_inner().len())
     })?;
     time(&mut group, BenchmarkId::from_parameter("sink"), || {

@@ -9,10 +9,9 @@ use audio_samples::traits::StandardSample;
 use audio_samples_io::ReadSeek;
 use audio_samples_io::error::AudioIOError;
 use audio_samples_io::opus::{OpusFileInfo, OpusReadOptions, StreamedOpusFile};
-use audio_samples_io::traits::AudioStreamReader;
+use audio_samples_io::traits::AudioReader;
 
 use crate::format::AudioFormat;
-use crate::sources::file_format;
 use crate::traits::AudioStream;
 
 /// An [`AudioStream`] that decodes an Ogg Opus file a chunk at a time.
@@ -49,7 +48,11 @@ impl<R: ReadSeek, T: StandardSample> OpusFileStream<R, T> {
     /// fails.
     pub fn new_with_options(reader: R, options: OpusReadOptions) -> Result<Self, AudioIOError> {
         let inner = StreamedOpusFile::with_options(reader, std::path::PathBuf::new(), options)?;
-        let format = file_format(inner.sample_rate(), inner.num_channels())?;
+        let info = AudioReader::info(&inner);
+        let format =
+            AudioFormat::new(info.sample_rate.get(), info.channels.get()).map_err(|e| {
+                AudioIOError::corrupted_data_simple("Invalid audio format", e.to_string())
+            })?;
         Ok(Self {
             inner,
             format,
@@ -71,7 +74,7 @@ impl<R: ReadSeek, T: StandardSample> OpusFileStream<R, T> {
     /// # Errors
     /// Reading fails.
     pub fn reset(&mut self) -> Result<(), AudioIOError> {
-        AudioStreamReader::reset(&mut self.inner)
+        self.inner.seek_to_frame(0)
     }
 
     /// Sample rate in Hz: the decode rate. The same as `format().sample_rate`.
@@ -86,7 +89,7 @@ impl<R: ReadSeek, T: StandardSample> OpusFileStream<R, T> {
 
     /// Total frames in the file.
     pub fn total_frames(&self) -> usize {
-        AudioStreamReader::total_frames(&self.inner)
+        self.inner.current_frame() + self.inner.remaining_frames()
     }
 
     /// Frames remaining from the current position.

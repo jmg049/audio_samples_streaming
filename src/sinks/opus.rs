@@ -7,7 +7,7 @@ use audio_samples::AudioSamples;
 use audio_samples::traits::StandardSample;
 use audio_samples_io::error::AudioIOError;
 use audio_samples_io::opus::{DEFAULT_BITRATE, OPUS_INPUT_RATES, StreamedOpusWriter};
-use audio_samples_io::traits::{AudioStreamWrite, AudioStreamWriter};
+use audio_samples_io::traits::AudioWriter;
 
 use crate::traits::AudioSink;
 
@@ -71,7 +71,7 @@ impl<W: Write, T: StandardSample + 'static> OpusFileSink<W, T> {
 
     /// Total frames written so far.
     pub fn frames_written(&self) -> usize {
-        self.inner.frames_written()
+        usize::try_from(AudioWriter::frames_written(&self.inner)).unwrap_or(usize::MAX)
     }
 }
 
@@ -99,16 +99,16 @@ impl<W: Write, T: StandardSample + 'static> AudioSink for OpusFileSink<W, T> {
     /// The chunk's rate is not one of `OPUS_INPUT_RATES` or it has another channel count, or encoding fails.
     fn write_chunk(&mut self, chunk: &AudioSamples<'static, T>) -> Result<(), AudioIOError> {
         check_rate(chunk.sample_rate().get())?;
-        self.inner.write_frames(chunk)?;
+        AudioWriter::write(&mut self.inner, chunk)?;
         Ok(())
     }
 
     fn flush(&mut self) -> Result<(), AudioIOError> {
-        AudioStreamWriter::flush(&mut self.inner)
+        AudioWriter::flush(&mut self.inner)
     }
 
-    fn finalize(mut self) -> Result<(), AudioIOError> {
-        AudioStreamWriter::finalize(&mut self.inner)
+    fn finalize(self) -> Result<(), AudioIOError> {
+        AudioWriter::finish(self.inner).map(|_| ())
     }
 }
 

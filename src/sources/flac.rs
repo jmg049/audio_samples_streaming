@@ -9,7 +9,7 @@ use audio_samples::traits::StandardSample;
 use audio_samples_io::ReadSeek;
 use audio_samples_io::error::AudioIOError;
 use audio_samples_io::flac::StreamedFlacFile;
-use audio_samples_io::traits::AudioStreamReader;
+use audio_samples_io::traits::AudioReader;
 
 use crate::format::AudioFormat;
 use crate::sources::{file_format, known_length};
@@ -42,12 +42,12 @@ impl<R: ReadSeek, T: StandardSample> FlacFileStream<R, T> {
 
     /// Seek to a specific frame position (0-indexed).
     pub fn seek_to_frame(&mut self, frame: usize) -> Result<(), AudioIOError> {
-        AudioStreamReader::seek_to_frame(&mut self.inner, frame)
+        AudioReader::seek(&mut self.inner, frame as u64)
     }
 
     /// Reset to the beginning of the audio data.
     pub fn reset(&mut self) -> Result<(), AudioIOError> {
-        AudioStreamReader::reset(&mut self.inner)
+        AudioReader::seek(&mut self.inner, 0)
     }
 }
 

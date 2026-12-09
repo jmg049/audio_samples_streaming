@@ -9,6 +9,28 @@ welcome. For pull requests, please consider:
 * Ensure cargo fmt is run.
 * Documentation and tests are required.
 
+## Testing with a sound device
+
+The tests in `tests/hardware_tests.rs` use a real microphone and do nothing unless
+`STREAMING_HW_TESTS=1` is set:
+
+```sh
+STREAMING_HW_TESTS=1 cargo test --features device,wav,async,rodio --test hardware_tests -- --test-threads=1 --nocapture
+```
+
+They use the default input device. These variables change what runs:
+
+| Variable | Effect |
+|---|---|
+| `STREAMING_HW_INPUT=<id>` | Use this input device; `cargo run --example devices --features device` lists the IDs |
+| `STREAMING_HW_DIRECT=<id>` | Also test every format of a device opened without a sound server, such as `alsa:hw:CARD=2,DEV=0` |
+| `STREAMING_HW_DUPLEX=1` | Also play the microphone on the default output, quietly, for a few seconds |
+| `STREAMING_HW_LONG=1` | Also capture for one minute |
+| `STREAMING_HW_UNPLUG=1` | Run `hw_unplug`: pull the microphone's cable within 30 seconds; it passes when the capture ends with an error |
+
+The microphone needs no particular signal: the tests check timing, dropouts and that the
+audio is neither silent nor clipped.
+
 ## Usage of AI Tools
 
 Since late 2022 there has been a rapid expansion of AI-based tooling for writing and interacting with code. Large Language Models such as ChatGPT, Gemini, and Claude allow users to query codebases, debug issues, discuss architectural ideas, and even generate tests or refactor modules. Some providers now offer agentic variants that execute actions, gather results, and iteratively update their own plan in response to intermediate outputs.

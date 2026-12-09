@@ -5,10 +5,11 @@ use std::path::Path;
 
 use audio_samples::AudioSamples;
 use audio_samples::traits::StandardSample;
+use audio_samples_io::ValidatedSampleType;
 use audio_samples_io::WriteSeek;
 use audio_samples_io::error::AudioIOError;
-use audio_samples_io::flac::StreamedFlacWriter;
-use audio_samples_io::traits::{AudioStreamWrite, AudioStreamWriter};
+use audio_samples_io::flac::{CompressionLevel, StreamedFlacWriter};
+use audio_samples_io::traits::AudioWriter;
 
 use crate::traits::AudioSink;
 
@@ -23,6 +24,7 @@ const MAX_RATE: u32 = 655_350;
 /// Call [`finalize`](AudioSink::finalize) to write the last block and the header.
 pub struct FlacFileSink<W: WriteSeek, T: StandardSample> {
     inner: StreamedFlacWriter<W>,
+    sample_rate: u32,
     _marker: PhantomData<T>,
 }
 
@@ -34,19 +36,24 @@ impl<W: WriteSeek, T: StandardSample + 'static> FlacFileSink<W, T> {
     /// writing fails.
     pub fn new(writer: W, channels: u16, sample_rate: u32) -> Result<Self, AudioIOError> {
         check_format(channels, sample_rate)?;
+        let sample_type = ValidatedSampleType::try_from(T::SAMPLE_TYPE)
+            .map_err(|_| AudioIOError::unsupported_format("this sample type in FLAC"))?;
         Ok(Self {
-            inner: audio_samples_io::create_streamed_flac_writer::<W, T>(
+            inner: StreamedFlacWriter::new(
                 writer,
                 channels,
                 sample_rate,
+                sample_type,
+                CompressionLevel::default(),
             )?,
+            sample_rate,
             _marker: PhantomData,
         })
     }
 
     /// Total frames written so far.
     pub fn frames_written(&self) -> usize {
-        self.inner.frames_written()
+        usize::try_from(AudioWriter::frames_written(&self.inner)).unwrap_or(usize::MAX)
     }
 }
 
@@ -71,25 +78,25 @@ impl<W: WriteSeek, T: StandardSample + 'static> AudioSink for FlacFileSink<W, T>
     type Error = AudioIOError;
 
     fn write_chunk(&mut self, chunk: &AudioSamples<'static, T>) -> Result<(), AudioIOError> {
-        let rate = AudioStreamWriter::sample_rate(&self.inner);
+        let rate = self.sample_rate;
         if chunk.sample_rate().get() != rate {
             return Err(AudioIOError::corrupted_data_simple(
                 "Sample rate mismatch",
                 format!("sink is {rate} Hz, chunk is {} Hz", chunk.sample_rate()),
             ));
         }
-        self.inner.write_frames(chunk)?;
+        AudioWriter::write(&mut self.inner, chunk)?;
         Ok(())
     }
 
     /// Flushes the encoded blocks. Frames that do not fill a block wait for more or for
     /// [`finalize`](AudioSink::finalize).
     fn flush(&mut self) -> Result<(), AudioIOError> {
-        AudioStreamWriter::flush(&mut self.inner)
+        AudioWriter::flush(&mut self.inner)
     }
 
-    fn finalize(mut self) -> Result<(), AudioIOError> {
-        AudioStreamWriter::finalize(&mut self.inner)
+    fn finalize(self) -> Result<(), AudioIOError> {
+        AudioWriter::finish(self.inner).map(|_| ())
     }
 }
 

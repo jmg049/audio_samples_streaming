@@ -130,8 +130,13 @@ impl DeviceCapture {
     /// Pause capture.
     ///
     /// The cpal callback stops firing entirely — no CPU cost, no xrun growth. Resume
-    /// with [`resume`](Self::resume). Frames captured before pausing remain in the ring
-    /// buffer and will be returned by the next `fill_chunk` call.
+    /// with [`resume`](Self::resume). Frames captured before pausing stay queued. While paused,
+    /// `fill_chunk` returns them if they fill the whole buffer, and
+    /// [`DevicePaused`](StreamingError::DevicePaused) otherwise, unless
+    /// [`wait_while_paused`](DeviceControl::wait_while_paused) is on.
+    ///
+    /// # Errors
+    /// The device is closed, or its driver cannot pause; the capture then carries on.
     pub fn pause(&self) -> Result<(), StreamingError> {
         self.control.pause()
     }

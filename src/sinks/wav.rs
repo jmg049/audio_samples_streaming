@@ -8,8 +8,7 @@ use audio_samples::traits::StandardSample;
 use audio_samples_io::ValidatedSampleType;
 use audio_samples_io::WriteSeek;
 use audio_samples_io::error::AudioIOError;
-use audio_samples_io::traits::AudioStreamWrite;
-use audio_samples_io::traits::AudioStreamWriter;
+use audio_samples_io::traits::AudioWriter;
 use audio_samples_io::wav::{StreamedWavWriter, WavMetadata, WavSink};
 
 use crate::error::{StreamingError, StreamingResult};
@@ -23,6 +22,7 @@ use crate::traits::AudioSink;
 /// Always call `finalize` — the WAV header size fields are only correct after it runs.
 pub struct WavFileSink<W: WriteSeek, T: StandardSample> {
     inner: StreamedWavWriter<W>,
+    sample_rate: u32,
     _marker: PhantomData<T>,
 }
 
@@ -32,6 +32,7 @@ impl<W: WriteSeek, T: StandardSample> WavFileSink<W, T> {
         check_rate(sample_rate)?;
         Ok(Self {
             inner: StreamedWavWriter::new_u8(writer, channels, sample_rate)?,
+            sample_rate,
             _marker: PhantomData,
         })
     }
@@ -41,6 +42,7 @@ impl<W: WriteSeek, T: StandardSample> WavFileSink<W, T> {
         check_rate(sample_rate)?;
         Ok(Self {
             inner: StreamedWavWriter::new_i16(writer, channels, sample_rate)?,
+            sample_rate,
             _marker: PhantomData,
         })
     }
@@ -50,6 +52,7 @@ impl<W: WriteSeek, T: StandardSample> WavFileSink<W, T> {
         check_rate(sample_rate)?;
         Ok(Self {
             inner: StreamedWavWriter::new_i24(writer, channels, sample_rate)?,
+            sample_rate,
             _marker: PhantomData,
         })
     }
@@ -59,6 +62,7 @@ impl<W: WriteSeek, T: StandardSample> WavFileSink<W, T> {
         check_rate(sample_rate)?;
         Ok(Self {
             inner: StreamedWavWriter::new_i32(writer, channels, sample_rate)?,
+            sample_rate,
             _marker: PhantomData,
         })
     }
@@ -68,6 +72,7 @@ impl<W: WriteSeek, T: StandardSample> WavFileSink<W, T> {
         check_rate(sample_rate)?;
         Ok(Self {
             inner: StreamedWavWriter::new_f32(writer, channels, sample_rate)?,
+            sample_rate,
             _marker: PhantomData,
         })
     }
@@ -77,13 +82,14 @@ impl<W: WriteSeek, T: StandardSample> WavFileSink<W, T> {
         check_rate(sample_rate)?;
         Ok(Self {
             inner: StreamedWavWriter::new_f64(writer, channels, sample_rate)?,
+            sample_rate,
             _marker: PhantomData,
         })
     }
 
     /// Total frames written so far.
     pub fn frames_written(&self) -> usize {
-        self.inner.frames_written()
+        usize::try_from(AudioWriter::frames_written(&self.inner)).unwrap_or(usize::MAX)
     }
 
     /// Set the LIST/INFO tags and cue points that [`finalize`](AudioSink::finalize) writes
@@ -173,23 +179,23 @@ impl<W: WriteSeek, T: StandardSample + 'static> AudioSink for WavFileSink<W, T> 
         &mut self,
         chunk: &AudioSamples<'static, Self::Sample>,
     ) -> Result<(), Self::Error> {
-        let rate = AudioStreamWriter::sample_rate(&self.inner);
+        let rate = self.sample_rate;
         if chunk.sample_rate().get() != rate {
             return Err(AudioIOError::corrupted_data_simple(
                 "Sample rate mismatch",
                 format!("sink is {rate} Hz, chunk is {} Hz", chunk.sample_rate()),
             ));
         }
-        self.inner.write_frames(chunk)?;
+        AudioWriter::write(&mut self.inner, chunk)?;
         Ok(())
     }
 
     fn flush(&mut self) -> Result<(), Self::Error> {
-        AudioStreamWriter::flush(&mut self.inner)
+        AudioWriter::flush(&mut self.inner)
     }
 
-    fn finalize(mut self) -> Result<(), Self::Error> {
-        AudioStreamWriter::finalize(&mut self.inner)
+    fn finalize(self) -> Result<(), Self::Error> {
+        AudioWriter::finish(self.inner).map(|_| ())
     }
 }
 
@@ -279,7 +285,7 @@ impl<W: Write, T: StandardSample + 'static> WavPipeSink<W, T> {
 
     /// Total frames written so far.
     pub fn frames_written(&self) -> usize {
-        self.inner.frames_written()
+        usize::try_from(AudioWriter::frames_written(&self.inner)).unwrap_or(usize::MAX)
     }
 }
 
@@ -298,15 +304,15 @@ impl<W: Write, T: StandardSample + 'static> AudioSink for WavPipeSink<W, T> {
                 ),
             ));
         }
-        self.inner.write_frames(chunk)?;
+        AudioWriter::write(&mut self.inner, chunk)?;
         Ok(())
     }
 
     fn flush(&mut self) -> Result<(), AudioIOError> {
-        AudioStreamWriter::flush(&mut self.inner)
+        AudioWriter::flush(&mut self.inner)
     }
 
-    fn finalize(mut self) -> Result<(), AudioIOError> {
-        AudioStreamWriter::finalize(&mut self.inner)
+    fn finalize(self) -> Result<(), AudioIOError> {
+        AudioWriter::finish(self.inner).map(|_| ())
     }
 }

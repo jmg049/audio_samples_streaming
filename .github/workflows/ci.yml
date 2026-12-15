@@ -6,7 +6,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, ci-test]
   pull_request:
 
 permissions:
@@ -64,7 +64,8 @@ jobs:
           rustup default "$RUST_TOOLCHAIN"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: ${{ matrix.features }}
+          # Cache keys cannot contain commas, which the feature lists do.
+          key: features-${{ strategy.job-index }}
       - name: clippy
         env:
           FEATURES: ${{ matrix.features }}
@@ -127,7 +128,8 @@ jobs:
           rustup default "$RUST_TOOLCHAIN"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: doc-${{ matrix.features }}
+          # Cache keys cannot contain commas, which the feature lists do.
+          key: doc-features-${{ strategy.job-index }}
       - name: doc
         env:
           FEATURES: ${{ matrix.features }}

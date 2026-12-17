@@ -6,9 +6,9 @@ use std::path::Path;
 
 use audio_samples::AudioSamples;
 use audio_samples::traits::StandardSample;
+use audio_samples_io::Error as IoError;
 use audio_samples_io::ReadSeek;
 use audio_samples_io::aiff::StreamedAiffFile;
-use audio_samples_io::error::AudioIOError;
 
 use crate::format::AudioFormat;
 use crate::sources::{file_format, known_length};
@@ -27,7 +27,7 @@ pub struct AiffFileStream<R: Read, T: StandardSample> {
 
 impl<R: ReadSeek, T: StandardSample> AiffFileStream<R, T> {
     /// Create a stream from any `Read + Seek` source.
-    pub fn new(reader: R) -> Result<Self, AudioIOError> {
+    pub fn new(reader: R) -> Result<Self, IoError> {
         let inner = StreamedAiffFile::new(reader)?;
         let format = file_format(inner.sample_rate(), inner.num_channels())?;
         Ok(Self {
@@ -38,12 +38,12 @@ impl<R: ReadSeek, T: StandardSample> AiffFileStream<R, T> {
     }
 
     /// Seek to a specific frame position within the file.
-    pub fn seek_to_frame(&mut self, frame: usize) -> Result<(), AudioIOError> {
+    pub fn seek_to_frame(&mut self, frame: usize) -> Result<(), IoError> {
         self.inner.seek_to_frame(frame)
     }
 
     /// Reset to the beginning of the audio data.
-    pub fn reset(&mut self) -> Result<(), AudioIOError> {
+    pub fn reset(&mut self) -> Result<(), IoError> {
         self.inner.reset()
     }
 }
@@ -52,7 +52,7 @@ impl<R: Read, T: StandardSample> AiffFileStream<R, T> {
     /// Create a stream from a source that cannot seek, such as a pipe, standard input or a
     /// socket. Reading stops at the end the header gives, or at the end of the data if the
     /// header gives none. In that case `total_frames` is `None`. There is no `seek_to_frame` or `reset`.
-    pub fn new_forward_only(reader: R) -> Result<Self, AudioIOError> {
+    pub fn new_forward_only(reader: R) -> Result<Self, IoError> {
         let inner = StreamedAiffFile::new_forward_only(reader)?;
         let format = file_format(inner.sample_rate(), inner.num_channels())?;
         Ok(Self {
@@ -87,7 +87,7 @@ impl<R: Read, T: StandardSample> AiffFileStream<R, T> {
 
 impl<T: StandardSample + 'static> AiffFileStream<BufReader<File>, T> {
     /// Open an AIFF/AIFF-C file by path.
-    pub fn open<P: AsRef<Path>>(path: P) -> Result<Self, AudioIOError> {
+    pub fn open<P: AsRef<Path>>(path: P) -> Result<Self, IoError> {
         let reader = BufReader::new(File::open(path)?);
         Self::new(reader)
     }
@@ -95,7 +95,7 @@ impl<T: StandardSample + 'static> AiffFileStream<BufReader<File>, T> {
 
 impl<R: Read, T: StandardSample + 'static> AudioStream for AiffFileStream<R, T> {
     type Sample = T;
-    type Error = AudioIOError;
+    type Error = IoError;
 
     fn format(&self) -> AudioFormat {
         self.format

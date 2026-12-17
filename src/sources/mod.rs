@@ -36,12 +36,9 @@ pub use wav::WavFileStream;
 fn file_format(
     sample_rate: u32,
     channels: u16,
-) -> Result<crate::AudioFormat, audio_samples_io::error::AudioIOError> {
+) -> Result<crate::AudioFormat, audio_samples_io::Error> {
     crate::AudioFormat::new(sample_rate, u32::from(channels)).map_err(|e| {
-        audio_samples_io::error::AudioIOError::corrupted_data_simple(
-            "Invalid audio format",
-            e.to_string(),
-        )
+        audio_samples_io::Error::corrupted_data_simple("Invalid audio format", e.to_string())
     })
 }
 

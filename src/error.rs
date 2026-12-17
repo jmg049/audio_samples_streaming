@@ -14,7 +14,7 @@ pub enum StreamingError {
 
     /// An error from the `audio_samples_io` crate (e.g. malformed WAV header, unsupported codec).
     #[error(transparent)]
-    AudioIO(#[from] audio_samples_io::AudioIOError),
+    AudioIO(#[from] audio_samples_io::Error),
 
     /// There was no audio to read. A source at its end returns `Ok(None)` instead.
     #[error("stream exhausted")]

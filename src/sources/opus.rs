@@ -6,8 +6,8 @@ use std::path::Path;
 
 use audio_samples::AudioSamples;
 use audio_samples::traits::StandardSample;
+use audio_samples_io::Error as IoError;
 use audio_samples_io::ReadSeek;
-use audio_samples_io::error::AudioIOError;
 use audio_samples_io::opus::{OpusFileInfo, OpusReadOptions, StreamedOpusFile};
 use audio_samples_io::traits::AudioReader;
 
@@ -36,7 +36,7 @@ impl<R: ReadSeek, T: StandardSample> OpusFileStream<R, T> {
     ///
     /// # Errors
     /// The data is not Ogg Opus, or reading fails.
-    pub fn new(reader: R) -> Result<Self, AudioIOError> {
+    pub fn new(reader: R) -> Result<Self, IoError> {
         Self::new_with_options(reader, OpusReadOptions::default())
     }
 
@@ -46,13 +46,11 @@ impl<R: ReadSeek, T: StandardSample> OpusFileStream<R, T> {
     /// # Errors
     /// `options` names a rate Opus cannot decode to, the data is not Ogg Opus, or reading
     /// fails.
-    pub fn new_with_options(reader: R, options: OpusReadOptions) -> Result<Self, AudioIOError> {
+    pub fn new_with_options(reader: R, options: OpusReadOptions) -> Result<Self, IoError> {
         let inner = StreamedOpusFile::with_options(reader, std::path::PathBuf::new(), options)?;
         let info = AudioReader::info(&inner);
-        let format =
-            AudioFormat::new(info.sample_rate.get(), info.channels.get()).map_err(|e| {
-                AudioIOError::corrupted_data_simple("Invalid audio format", e.to_string())
-            })?;
+        let format = AudioFormat::new(info.sample_rate.get(), info.channels.get())
+            .map_err(|e| IoError::corrupted_data_simple("Invalid audio format", e.to_string()))?;
         Ok(Self {
             inner,
             format,
@@ -65,7 +63,7 @@ impl<R: ReadSeek, T: StandardSample> OpusFileStream<R, T> {
     ///
     /// # Errors
     /// The frame is past the end, or reading fails.
-    pub fn seek_to_frame(&mut self, frame: usize) -> Result<(), AudioIOError> {
+    pub fn seek_to_frame(&mut self, frame: usize) -> Result<(), IoError> {
         self.inner.seek_to_frame(frame)
     }
 
@@ -73,7 +71,7 @@ impl<R: ReadSeek, T: StandardSample> OpusFileStream<R, T> {
     ///
     /// # Errors
     /// Reading fails.
-    pub fn reset(&mut self) -> Result<(), AudioIOError> {
+    pub fn reset(&mut self) -> Result<(), IoError> {
         self.inner.seek_to_frame(0)
     }
 
@@ -109,7 +107,7 @@ impl<T: StandardSample + 'static> OpusFileStream<BufReader<File>, T> {
     ///
     /// # Errors
     /// The file cannot be read or is not Ogg Opus.
-    pub fn open<P: AsRef<Path>>(path: P) -> Result<Self, AudioIOError> {
+    pub fn open<P: AsRef<Path>>(path: P) -> Result<Self, IoError> {
         Self::new(BufReader::new(File::open(path)?))
     }
 
@@ -120,14 +118,14 @@ impl<T: StandardSample + 'static> OpusFileStream<BufReader<File>, T> {
     pub fn open_with_options<P: AsRef<Path>>(
         path: P,
         options: OpusReadOptions,
-    ) -> Result<Self, AudioIOError> {
+    ) -> Result<Self, IoError> {
         Self::new_with_options(BufReader::new(File::open(path)?), options)
     }
 }
 
 impl<R: ReadSeek, T: StandardSample + 'static> AudioStream for OpusFileStream<R, T> {
     type Sample = T;
-    type Error = AudioIOError;
+    type Error = IoError;
 
     fn format(&self) -> AudioFormat {
         self.format

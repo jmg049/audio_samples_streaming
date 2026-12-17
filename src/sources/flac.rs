@@ -6,8 +6,8 @@ use std::path::Path;
 
 use audio_samples::AudioSamples;
 use audio_samples::traits::StandardSample;
+use audio_samples_io::Error as IoError;
 use audio_samples_io::ReadSeek;
-use audio_samples_io::error::AudioIOError;
 use audio_samples_io::flac::StreamedFlacFile;
 use audio_samples_io::traits::AudioReader;
 
@@ -36,17 +36,17 @@ impl<R: ReadSeek, T: StandardSample> FlacFileStream<R, T> {
     ///
     /// # Errors
     /// The data is not FLAC.
-    pub fn new(reader: R) -> Result<Self, AudioIOError> {
+    pub fn new(reader: R) -> Result<Self, IoError> {
         Self::from_reader(reader)
     }
 
     /// Seek to a specific frame position (0-indexed).
-    pub fn seek_to_frame(&mut self, frame: usize) -> Result<(), AudioIOError> {
+    pub fn seek_to_frame(&mut self, frame: usize) -> Result<(), IoError> {
         AudioReader::seek(&mut self.inner, frame as u64)
     }
 
     /// Reset to the beginning of the audio data.
-    pub fn reset(&mut self) -> Result<(), AudioIOError> {
+    pub fn reset(&mut self) -> Result<(), IoError> {
         AudioReader::seek(&mut self.inner, 0)
     }
 }
@@ -57,11 +57,11 @@ impl<R: Read, T: StandardSample> FlacFileStream<R, T> {
     ///
     /// # Errors
     /// The data is not FLAC.
-    pub fn new_forward_only(reader: R) -> Result<Self, AudioIOError> {
+    pub fn new_forward_only(reader: R) -> Result<Self, IoError> {
         Self::from_reader(reader)
     }
 
-    fn from_reader(reader: R) -> Result<Self, AudioIOError> {
+    fn from_reader(reader: R) -> Result<Self, IoError> {
         let inner = StreamedFlacFile::new(reader)?;
         let format = file_format(inner.sample_rate(), inner.num_channels())?;
         Ok(Self {
@@ -96,7 +96,7 @@ impl<R: Read, T: StandardSample> FlacFileStream<R, T> {
 
 impl<T: StandardSample + 'static> FlacFileStream<BufReader<File>, T> {
     /// Open a FLAC file by path for incremental decoding.
-    pub fn open<P: AsRef<Path>>(path: P) -> Result<Self, AudioIOError> {
+    pub fn open<P: AsRef<Path>>(path: P) -> Result<Self, IoError> {
         let reader = BufReader::new(File::open(path)?);
         Self::new(reader)
     }
@@ -104,7 +104,7 @@ impl<T: StandardSample + 'static> FlacFileStream<BufReader<File>, T> {
 
 impl<R: Read, T: StandardSample + 'static> AudioStream for FlacFileStream<R, T> {
     type Sample = T;
-    type Error = AudioIOError;
+    type Error = IoError;
 
     fn format(&self) -> AudioFormat {
         self.format

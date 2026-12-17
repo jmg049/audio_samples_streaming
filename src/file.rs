@@ -9,8 +9,8 @@ use std::path::Path;
 
 use audio_samples::AudioSamples;
 use audio_samples::traits::StandardSample;
+use audio_samples_io::Error as IoError;
 use audio_samples_io::Format;
-use audio_samples_io::error::AudioIOError;
 
 use crate::error::{StreamingError, StreamingResult};
 use crate::format::AudioFormat;
@@ -139,7 +139,7 @@ impl<T: StandardSample + 'static> FileStream<T> {
 
 impl<T: StandardSample + 'static> AudioStream for FileStream<T> {
     type Sample = T;
-    type Error = AudioIOError;
+    type Error = IoError;
 
     fn format(&self) -> AudioFormat {
         each!(&self.0, s => s.format())
@@ -148,7 +148,7 @@ impl<T: StandardSample + 'static> AudioStream for FileStream<T> {
     fn fill_chunk(
         &mut self,
         buffer: &mut AudioSamples<'static, T>,
-    ) -> Result<Option<usize>, AudioIOError> {
+    ) -> Result<Option<usize>, IoError> {
         each!(&mut self.0, s => s.fill_chunk(buffer))
     }
 }
@@ -167,7 +167,7 @@ enum Writer<T: StandardSample> {
 /// extension.
 ///
 /// WAV keeps the sample type `T`. FLAC holds 16 or 24 bits; see
-/// [`FlacFileSink`](crate::sinks). Opus takes only 48 kHz audio with one or two channels; see
+/// [`FlacFileSink`](crate::sinks). Opus takes 8, 12, 16, 24 or 48 kHz audio with one or two channels; see
 /// [`OpusFileSink`](crate::sinks).
 #[cfg(any(feature = "wav", feature = "flac", feature = "opus"))]
 pub struct FileSink<T: StandardSample>(Writer<T>);
@@ -207,9 +207,9 @@ impl<T: StandardSample + 'static> FileSink<T> {
 #[cfg(any(feature = "wav", feature = "flac", feature = "opus"))]
 impl<T: StandardSample + 'static> AudioSink for FileSink<T> {
     type Sample = T;
-    type Error = AudioIOError;
+    type Error = IoError;
 
-    fn write_chunk(&mut self, chunk: &AudioSamples<'static, T>) -> Result<(), AudioIOError> {
+    fn write_chunk(&mut self, chunk: &AudioSamples<'static, T>) -> Result<(), IoError> {
         match &mut self.0 {
             #[cfg(feature = "wav")]
             Writer::Wav(s) => s.write_chunk(chunk),
@@ -220,7 +220,7 @@ impl<T: StandardSample + 'static> AudioSink for FileSink<T> {
         }
     }
 
-    fn flush(&mut self) -> Result<(), AudioIOError> {
+    fn flush(&mut self) -> Result<(), IoError> {
         match &mut self.0 {
             #[cfg(feature = "wav")]
             Writer::Wav(s) => s.flush(),
@@ -231,7 +231,7 @@ impl<T: StandardSample + 'static> AudioSink for FileSink<T> {
         }
     }
 
-    fn finalize(self) -> Result<(), AudioIOError> {
+    fn finalize(self) -> Result<(), IoError> {
         match self.0 {
             #[cfg(feature = "wav")]
             Writer::Wav(s) => s.finalize(),

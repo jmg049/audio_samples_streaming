@@ -5,9 +5,9 @@ use std::path::Path;
 
 use audio_samples::AudioSamples;
 use audio_samples::traits::StandardSample;
+use audio_samples_io::Error as IoError;
 use audio_samples_io::ValidatedSampleType;
 use audio_samples_io::WriteSeek;
-use audio_samples_io::error::AudioIOError;
 use audio_samples_io::flac::{CompressionLevel, StreamedFlacWriter};
 use audio_samples_io::traits::AudioWriter;
 
@@ -34,10 +34,10 @@ impl<W: WriteSeek, T: StandardSample + 'static> FlacFileSink<W, T> {
     /// # Errors
     /// FLAC cannot hold the channel count (1 to 8) or the sample rate (up to 655,350 Hz), or
     /// writing fails.
-    pub fn new(writer: W, channels: u16, sample_rate: u32) -> Result<Self, AudioIOError> {
+    pub fn new(writer: W, channels: u16, sample_rate: u32) -> Result<Self, IoError> {
         check_format(channels, sample_rate)?;
         let sample_type = ValidatedSampleType::try_from(T::SAMPLE_TYPE)
-            .map_err(|_| AudioIOError::unsupported_format("this sample type in FLAC"))?;
+            .map_err(|_| IoError::unsupported_format("this sample type in FLAC"))?;
         Ok(Self {
             inner: StreamedFlacWriter::new(
                 writer,
@@ -66,7 +66,7 @@ impl<T: StandardSample + 'static> FlacFileSink<BufWriter<File>, T> {
         path: P,
         channels: u16,
         sample_rate: u32,
-    ) -> Result<Self, AudioIOError> {
+    ) -> Result<Self, IoError> {
         // Checked before the file is created, so an existing one is not emptied.
         check_format(channels, sample_rate)?;
         Self::new(BufWriter::new(File::create(path)?), channels, sample_rate)
@@ -75,15 +75,15 @@ impl<T: StandardSample + 'static> FlacFileSink<BufWriter<File>, T> {
 
 impl<W: WriteSeek, T: StandardSample + 'static> AudioSink for FlacFileSink<W, T> {
     type Sample = T;
-    type Error = AudioIOError;
+    type Error = IoError;
 
-    fn write_chunk(&mut self, chunk: &AudioSamples<'static, T>) -> Result<(), AudioIOError> {
+    fn write_chunk(&mut self, chunk: &AudioSamples<'static, T>) -> Result<(), IoError> {
         let rate = self.sample_rate;
         if chunk.sample_rate().get() != rate {
-            return Err(AudioIOError::corrupted_data_simple(
-                "Sample rate mismatch",
-                format!("sink is {rate} Hz, chunk is {} Hz", chunk.sample_rate()),
-            ));
+            return Err(IoError::invalid_input(format!(
+                "sink is {rate} Hz, chunk is {} Hz",
+                chunk.sample_rate()
+            )));
         }
         AudioWriter::write(&mut self.inner, chunk)?;
         Ok(())
@@ -91,18 +91,18 @@ impl<W: WriteSeek, T: StandardSample + 'static> AudioSink for FlacFileSink<W, T>
 
     /// Flushes the encoded blocks. Frames that do not fill a block wait for more or for
     /// [`finalize`](AudioSink::finalize).
-    fn flush(&mut self) -> Result<(), AudioIOError> {
+    fn flush(&mut self) -> Result<(), IoError> {
         AudioWriter::flush(&mut self.inner)
     }
 
-    fn finalize(self) -> Result<(), AudioIOError> {
+    fn finalize(self) -> Result<(), IoError> {
         AudioWriter::finish(self.inner).map(|_| ())
     }
 }
 
-fn check_format(channels: u16, sample_rate: u32) -> Result<(), AudioIOError> {
+fn check_format(channels: u16, sample_rate: u32) -> Result<(), IoError> {
     if !(1..=8).contains(&channels) || !(1..=MAX_RATE).contains(&sample_rate) {
-        return Err(AudioIOError::unsupported_format(format!(
+        return Err(IoError::unsupported_format(format!(
             "FLAC with {channels} channels at {sample_rate} Hz"
         )));
     }

@@ -5,7 +5,7 @@ use std::path::Path;
 
 use audio_samples::AudioSamples;
 use audio_samples::traits::StandardSample;
-use audio_samples_io::error::AudioIOError;
+use audio_samples_io::Error as IoError;
 use audio_samples_io::opus::{DEFAULT_BITRATE, OPUS_INPUT_RATES, StreamedOpusWriter};
 use audio_samples_io::traits::AudioWriter;
 
@@ -48,7 +48,7 @@ impl<W: Write, T: StandardSample + 'static> OpusFileSink<W, T> {
     /// # Errors
     /// `sample_rate` is not one of `OPUS_INPUT_RATES` (resample first), `channels` is not 1 or 2, or writing the
     /// headers fails.
-    pub fn new(writer: W, channels: u16, sample_rate: u32) -> Result<Self, AudioIOError> {
+    pub fn new(writer: W, channels: u16, sample_rate: u32) -> Result<Self, IoError> {
         Self::with_bitrate(writer, channels, sample_rate, DEFAULT_BITRATE)
     }
 
@@ -61,7 +61,7 @@ impl<W: Write, T: StandardSample + 'static> OpusFileSink<W, T> {
         channels: u16,
         sample_rate: u32,
         bitrate: u32,
-    ) -> Result<Self, AudioIOError> {
+    ) -> Result<Self, IoError> {
         check_format(channels, sample_rate)?;
         Ok(Self {
             inner: StreamedOpusWriter::with_bitrate(writer, channels, sample_rate, bitrate)?,
@@ -84,7 +84,7 @@ impl<T: StandardSample + 'static> OpusFileSink<BufWriter<File>, T> {
         path: P,
         channels: u16,
         sample_rate: u32,
-    ) -> Result<Self, AudioIOError> {
+    ) -> Result<Self, IoError> {
         // Checked before the file is created, so an existing one is not emptied.
         check_format(channels, sample_rate)?;
         Self::new(BufWriter::new(File::create(path)?), channels, sample_rate)
@@ -93,28 +93,28 @@ impl<T: StandardSample + 'static> OpusFileSink<BufWriter<File>, T> {
 
 impl<W: Write, T: StandardSample + 'static> AudioSink for OpusFileSink<W, T> {
     type Sample = T;
-    type Error = AudioIOError;
+    type Error = IoError;
 
     /// # Errors
     /// The chunk's rate is not one of `OPUS_INPUT_RATES` or it has another channel count, or encoding fails.
-    fn write_chunk(&mut self, chunk: &AudioSamples<'static, T>) -> Result<(), AudioIOError> {
+    fn write_chunk(&mut self, chunk: &AudioSamples<'static, T>) -> Result<(), IoError> {
         check_rate(chunk.sample_rate().get())?;
         AudioWriter::write(&mut self.inner, chunk)?;
         Ok(())
     }
 
-    fn flush(&mut self) -> Result<(), AudioIOError> {
+    fn flush(&mut self) -> Result<(), IoError> {
         AudioWriter::flush(&mut self.inner)
     }
 
-    fn finalize(self) -> Result<(), AudioIOError> {
+    fn finalize(self) -> Result<(), IoError> {
         AudioWriter::finish(self.inner).map(|_| ())
     }
 }
 
-fn check_rate(sample_rate: u32) -> Result<(), AudioIOError> {
+fn check_rate(sample_rate: u32) -> Result<(), IoError> {
     if !OPUS_INPUT_RATES.contains(&sample_rate) {
-        return Err(AudioIOError::unsupported_format(format!(
+        return Err(IoError::unsupported_format(format!(
             "Opus takes audio at {OPUS_INPUT_RATES:?} Hz and this is {sample_rate} Hz; resample \
              it first, for example with `AudioStream::resample` (`resampling` feature)"
         )));
@@ -122,10 +122,10 @@ fn check_rate(sample_rate: u32) -> Result<(), AudioIOError> {
     Ok(())
 }
 
-fn check_format(channels: u16, sample_rate: u32) -> Result<(), AudioIOError> {
+fn check_format(channels: u16, sample_rate: u32) -> Result<(), IoError> {
     check_rate(sample_rate)?;
     if !(1..=2).contains(&channels) {
-        return Err(AudioIOError::unsupported_format(format!(
+        return Err(IoError::unsupported_format(format!(
             "Opus writing with {channels} channels; it takes 1 or 2"
         )));
     }

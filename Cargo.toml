@@ -30,7 +30,7 @@ unimplemented = "deny"
 audio_samples = { version = "4.0.0", features = ["fixed-size-audio"] }
 audio_samples_io = { version = "0.5.0", default-features = false }
 thiserror = "2"
-non-empty-slice = "0.6"
+non-empty-slice = "0.7"
 
 [dependencies.cpal]
 version = "0.18.1"

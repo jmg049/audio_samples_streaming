@@ -37,7 +37,7 @@ version = "0.18.1"
 optional = true
 
 [dependencies.rtrb]
-version = "0.3.4"
+version = "0.4.1"
 optional = true
 
 [dependencies.libc]

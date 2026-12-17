@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-17
+
 ### Added
 - `OpusFileStream` and `OpusFileSink` (`opus` feature) read and write Ogg Opus; `open`, `FileStream`, `FileSink` and `save` handle `.opus` files. Writing takes audio at 8, 12, 16, 24 or 48 kHz (`audio_samples_io::opus::OPUS_INPUT_RATES`); other rates are an error that says to resample first. Reading gives the written rate (other header rates read at 48 kHz); `OpusFileStream::new_with_options` and `open_with_options` take `audio_samples_io::opus::OpusReadOptions` to choose the decode rate
 - `WavFileStream`, `FlacFileStream` and `AiffFileStream` have `new_forward_only`, which reads from a source that cannot seek
@@ -51,10 +53,11 @@ All notable changes to this project will be documented in this file.
 - `xruns` leaves out silence before the first chunk and after a flush, and counts the dropouts the driver reports
 - The minimum supported Rust version is 1.95
 - `FlacFileStream` decodes incrementally via `StreamedFlacFile` (memory bounded by one FLAC block) instead of fully decoding the file at construction; its type now carries the reader generic, matching `WavFileStream`
-- Requires `audio_samples` 3.0 and `audio_samples_io` 0.4. The file sources' `fill_chunk` returns an error for a buffer whose channel count or sample rate differs from the file's
+- Breaking: requires `audio_samples` 4.0 and `audio_samples_io` 0.5. The file sources and sinks return `audio_samples_io::Error`, which `StreamingError::AudioIO` holds; it was `AudioIOError`. The file sources' `fill_chunk` returns an error for a buffer whose channel count or sample rate differs from the file's
+- The `wav`, `flac` and `aiff` features choose this crate's sources and sinks only; `audio_samples_io` always builds those formats
+- Breaking: `FlacFileStream::channels` is removed; `num_channels` gives the channel count
 
 ### Fixed
-- `FlacFileStream` returns `UnsupportedFormat` for a FLAC whose STREAMINFO gives no total length; it read no audio
 - The documentation builds without broken links when only some features are on
 - Device I/O: `DevicePlayback::write_chunk` and `DeviceCapture::fill_chunk` waited forever for a chunk larger than the ring buffer
 - `DevicePlayback` plays a final block shorter than the device period; it was dropped, and `flush` and `finalize` waited forever
@@ -68,7 +71,7 @@ All notable changes to this project will be documented in this file.
 - `DevicePlayback` and partial chunks in `pipeline::run` accept one-channel buffers made with `zeros_multi_channel`, and `DeviceCapture` fills them
 - `DeviceCapture::fill_chunk` returns `FormatMismatch` for a buffer with another sample rate or channel count
 - Devices whose own callback period is too long for the default ring buffer get a larger one
-- `WavFileSink` rejects a chunk with another sample rate, and a sample rate of 0
+- `WavFileSink` and `FlacFileSink` reject a chunk with another sample rate as invalid input, and `WavFileSink` a sample rate of 0
 - `RodioSource::current_span_len` is `None`; it was 0 at the start and then the wrong unit
 - `AsyncAudioStream` ends after an error instead of repeating it
 - `DeviceCapture::xruns` no longer counts an overrun the driver reports while the stream starts, before the first block arrives; it loses none of the delivered audio. On a busy machine one in two opens of a USB microphone reported a dropout this way
